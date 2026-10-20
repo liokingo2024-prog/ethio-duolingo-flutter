@@ -109,12 +109,33 @@ void main() {
     final spellingSubmit = find.byKey(const Key('category-submit-button'));
     await tester.scrollUntilVisible(spellingSubmit, 120);
     await tester.pumpAndSettle();
+    expect(tester.getRect(spellingSubmit).width, greaterThan(650));
     await tester.tap(spellingSubmit);
     await tester.pump();
 
     expect(find.text('Nice work!'), findsOneWidget);
     expect(find.text('+10 XP'), findsOneWidget);
     expect(find.byKey(const Key('category-correct-answer')), findsOneWidget);
+  });
+
+  testWidgets('wrong skill answers consume one heart', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _categoryHarness(categoryDefinitionFor(LearningCategory.spelling)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('category-answer-1')));
+    await tester.pump();
+
+    final submit = find.byKey(const Key('category-submit-button'));
+    await tester.scrollUntilVisible(submit, 120);
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
+    await tester.pump();
+
+    expect(find.text('One heart used · 4 left'), findsOneWidget);
   });
 
   testWidgets('writing skill accepts an Amharic answer', (

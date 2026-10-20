@@ -21,6 +21,7 @@ class CategoryLessonPage extends StatefulWidget {
 class _CategoryLessonPageState extends State<CategoryLessonPage> {
   int _exerciseIndex = 0;
   int _score = 0;
+  int _hearts = 5;
   int? _selectedOption;
   final List<String> _selectedTiles = <String>[];
   final TextEditingController _writingController = TextEditingController();
@@ -85,6 +86,7 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
       _submitted = true;
       _wasCorrect = correct;
       if (correct) _score++;
+      if (!correct && _hearts > 0) _hearts--;
     });
   }
 
@@ -144,6 +146,8 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           final horizontalPadding = constraints.maxWidth >= 720 ? 32.0 : 20.0;
+          final availableWidth = constraints.maxWidth - horizontalPadding * 2;
+          final contentWidth = availableWidth > 720 ? 720.0 : availableWidth;
           return SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(
               horizontalPadding,
@@ -152,8 +156,8 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
               32,
             ),
             child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
+              child: SizedBox(
+                width: contentWidth,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -179,6 +183,7 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
                         answer: _correctAnswerLabel,
                         pronunciation: _exercise.pronunciation,
                         accentColor: _accentColor,
+                        heartsRemaining: _hearts,
                       ),
                     ],
                     if (!_submitted && _exercise.hint != null) ...[
@@ -218,26 +223,19 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
         style: const TextStyle(fontWeight: FontWeight.w800),
       ),
       actions: [
-        Container(
-          margin: const EdgeInsets.only(right: 16),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
-          ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.favorite_rounded,
-                color: Colors.redAccent,
-                size: 17,
-              ),
-              const SizedBox(width: 4),
-              Text('${widget.definition.exercises.length - _exerciseIndex}'),
-            ],
-          ),
+        _StatusPill(
+          key: const Key('heart-count'),
+          icon: Icons.favorite_rounded,
+          value: '$_hearts',
+          color: Colors.redAccent,
         ),
+        const SizedBox(width: 8),
+        const _StatusPill(
+          icon: Icons.bolt_rounded,
+          value: '10 XP',
+          color: _categoryGold,
+        ),
+        const SizedBox(width: 16),
       ],
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(8),
@@ -263,49 +261,53 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
 
   Widget _buildBottomAction(BuildContext context) {
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: SizedBox(
-              width: double.infinity,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                child: FilledButton.icon(
-                  key: ValueKey(
-                    _submitted
-                        ? 'category-continue-button'
-                        : 'category-submit-button',
-                  ),
-                  onPressed: _canSubmit
-                      ? (_submitted ? _continue : _submit)
-                      : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _submitted
-                        ? (_wasCorrect ? _categoryGreen : _categoryDarkGreen)
-                        : _accentColor,
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(17),
-                    ),
-                  ),
-                  icon: Icon(
-                    _submitted
-                        ? Icons.arrow_forward_rounded
-                        : _exercise.kind == ExerciseKind.pronunciation
-                        ? Icons.check_rounded
-                        : Icons.check_circle_outline_rounded,
-                  ),
-                  label: Text(
-                    _submitted
-                        ? 'Continue'
-                        : _exercise.kind == ExerciseKind.pronunciation
-                        ? 'I practiced it'
-                        : 'Check answer',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
+      top: false,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(0, 12, 0, 4),
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: Colors.black.withValues(alpha: 0.06)),
+          ),
+        ),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: ValueKey(
+                _submitted
+                    ? 'category-continue-button'
+                    : 'category-submit-button',
+              ),
+              onPressed: _canSubmit ? (_submitted ? _continue : _submit) : null,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(double.infinity, 56),
+                backgroundColor: _submitted
+                    ? (_wasCorrect ? _categoryGreen : _categoryDarkGreen)
+                    : _accentColor,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 16,
                 ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(17),
+                ),
+              ),
+              icon: Icon(
+                _submitted
+                    ? Icons.arrow_forward_rounded
+                    : _exercise.kind == ExerciseKind.pronunciation
+                    ? Icons.check_rounded
+                    : Icons.check_circle_outline_rounded,
+              ),
+              label: Text(
+                _submitted
+                    ? 'Continue'
+                    : _exercise.kind == ExerciseKind.pronunciation
+                    ? 'I practiced it'
+                    : 'Check answer',
+                style: const TextStyle(fontWeight: FontWeight.w800),
               ),
             ),
           ),
@@ -651,6 +653,39 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({
+    super.key,
+    required this.icon,
+    required this.value,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: color, size: 16),
+          const SizedBox(width: 4),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w900)),
+        ],
       ),
     );
   }
@@ -1130,12 +1165,14 @@ class _FeedbackCard extends StatelessWidget {
     required this.answer,
     required this.pronunciation,
     required this.accentColor,
+    required this.heartsRemaining,
   });
 
   final bool correct;
   final String answer;
   final String? pronunciation;
   final Color accentColor;
+  final int heartsRemaining;
 
   @override
   Widget build(BuildContext context) {
@@ -1188,6 +1225,23 @@ class _FeedbackCard extends StatelessWidget {
                   Text(
                     'Pronunciation: $pronunciation',
                     style: const TextStyle(color: Colors.black54),
+                  ),
+                ],
+                if (!correct) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.favorite_rounded,
+                        color: Colors.redAccent,
+                        size: 15,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'One heart used · $heartsRemaining left',
+                        style: const TextStyle(color: Colors.black54),
+                      ),
+                    ],
                   ),
                 ],
               ],
