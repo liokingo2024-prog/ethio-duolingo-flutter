@@ -1,0 +1,35 @@
+SHELL := /bin/sh
+
+FLUTTER := $(CURDIR)/tool/flutter
+DART := $(CURDIR)/tool/dart
+
+.PHONY: bootstrap deps format analyze test check run build-web docker-build docker-run
+
+bootstrap:
+	@./tool/bootstrap_flutter.sh
+
+deps:
+	@$(FLUTTER) pub get
+
+format:
+	@$(DART) format --output=none --set-exit-if-changed lib test
+
+analyze: deps
+	@$(FLUTTER) analyze
+
+test: deps
+	@$(FLUTTER) test
+
+check: format analyze test
+
+run: deps
+	@$(FLUTTER) run
+
+build-web: deps
+	@$(FLUTTER) build web --release
+
+docker-build:
+	@docker build --tag flutter-app:local .
+
+docker-run:
+	@docker run --rm --publish 8080:8080 flutter-app:local

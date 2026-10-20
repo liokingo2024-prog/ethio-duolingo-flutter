@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PROJECT_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+DART_BIN="$PROJECT_ROOT/.tools/flutter/bin/dart"
+
+if [ ! -x "$DART_BIN" ]; then
+  printf '%s\n' "Flutter SDK is missing. Run: make bootstrap" >&2
+  exit 1
+fi
+
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0=safe.directory
+export GIT_CONFIG_VALUE_0="$PROJECT_ROOT/.tools/flutter"
+
+exec "$DART_BIN" "$@"

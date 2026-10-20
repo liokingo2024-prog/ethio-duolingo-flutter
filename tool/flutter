@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PROJECT_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+FLUTTER_BIN="$PROJECT_ROOT/.tools/flutter/bin/flutter"
+
+if [ ! -x "$FLUTTER_BIN" ]; then
+  printf '%s\n' "Flutter SDK is missing. Run: make bootstrap" >&2
+  exit 1
+fi
+
+# The local SDK may be extracted with a different owner in hosted environments.
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0=safe.directory
+export GIT_CONFIG_VALUE_0="$PROJECT_ROOT/.tools/flutter"
+
+exec "$FLUTTER_BIN" "$@"

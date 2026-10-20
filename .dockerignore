@@ -1,0 +1,7 @@
+.dart_tool/
+.tools/
+.git/
+.idea/
+build/
+coverage/
+*.iml
