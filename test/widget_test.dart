@@ -10,8 +10,8 @@ void main() {
   ) async {
     await tester.pumpWidget(const FlutterApp());
 
-    expect(find.text('Learn Amharic'), findsOneWidget);
-    expect(find.text('English interface · Amharic lessons'), findsOneWidget);
+    expect(find.text('Good morning, learner'), findsOneWidget);
+    expect(find.text('Selam! ሰላም'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('start-lesson-button')));
     await tester.pumpAndSettle();
@@ -70,10 +70,8 @@ void main() {
     await tester.tap(find.byKey(const Key('back-to-path-button')));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Daily goal complete · 1 lesson finished'),
-      findsOneWidget,
-    );
+    expect(find.text('Complete'), findsOneWidget);
+    expect(find.text('10 XP'), findsOneWidget);
     expect(find.text('Practice again'), findsOneWidget);
   });
 
