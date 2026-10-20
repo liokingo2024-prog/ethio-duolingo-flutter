@@ -42,6 +42,11 @@ The home screen also includes four focused practice skills:
 - **Pronouncing** — practice aloud with pronunciation guidance and self-marking.
 - **Writing** — type the Amharic answer and receive exact-match feedback.
 
+Each skill uses responsive lesson cards, animated selection states, progress
+feedback, XP feedback, and a clear next-step action. Word building supports
+tap-to-place tiles, remove-to-correct, shuffle, clear, and dragging from the
+tile handle into the answer tray.
+
 Pronunciation is currently self-guided; microphone scoring is intentionally left
 for a later iteration.
 

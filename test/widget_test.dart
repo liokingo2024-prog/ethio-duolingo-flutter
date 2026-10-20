@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_app/category_data.dart';
+import 'package:flutter_app/category_lesson.dart';
 import 'package:flutter_app/lesson_data.dart';
 import 'package:flutter_app/main.dart';
 
@@ -92,17 +94,35 @@ void main() {
     expect(find.byKey(const Key('correct-answer-value')), findsOneWidget);
   });
 
+  testWidgets('spelling skill gives rich selection feedback', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _categoryHarness(categoryDefinitionFor(LearningCategory.spelling)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('category-answer-0')));
+    await tester.pump();
+    expect(find.text('A'), findsOneWidget);
+
+    final spellingSubmit = find.byKey(const Key('category-submit-button'));
+    await tester.scrollUntilVisible(spellingSubmit, 120);
+    await tester.pumpAndSettle();
+    await tester.tap(spellingSubmit);
+    await tester.pump();
+
+    expect(find.text('Nice work!'), findsOneWidget);
+    expect(find.text('+10 XP'), findsOneWidget);
+    expect(find.byKey(const Key('category-correct-answer')), findsOneWidget);
+  });
+
   testWidgets('writing skill accepts an Amharic answer', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const FlutterApp());
-
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
-    await tester.pumpAndSettle();
-    final writingCard = find.byKey(const Key('category-card-writing'));
-    await tester.ensureVisible(writingCard);
-    await tester.pumpAndSettle();
-    await tester.tap(writingCard);
+    await tester.pumpWidget(
+      _categoryHarness(categoryDefinitionFor(LearningCategory.writing)),
+    );
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byKey(const Key('writing-input')), 'ሰላም');
@@ -110,32 +130,64 @@ void main() {
     await tester.tap(find.byKey(const Key('category-submit-button')));
     await tester.pump();
 
-    expect(find.text('Correct!'), findsOneWidget);
+    expect(find.text('Nice work!'), findsOneWidget);
     expect(find.byKey(const Key('category-correct-answer')), findsOneWidget);
   });
 
   testWidgets('word building accepts ordered Amharic tiles', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const FlutterApp());
-
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
-    await tester.pumpAndSettle();
-    final wordBuildingCard = find.byKey(
-      const Key('category-card-wordBuilding'),
+    await tester.pumpWidget(
+      _categoryHarness(categoryDefinitionFor(LearningCategory.wordBuilding)),
     );
-    await tester.ensureVisible(wordBuildingCard);
     await tester.pumpAndSettle();
-    await tester.tap(wordBuildingCard);
+    final firstTile = find.byKey(const Key('word-tile-1'));
+    final secondTile = find.byKey(const Key('word-tile-0'));
+    await tester.dragFrom(const Offset(400, 300), const Offset(0, -180));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('word-tile-1')));
-    await tester.tap(find.byKey(const Key('word-tile-0')));
+    await tester.tap(firstTile);
+    await tester.pump();
+    await tester.tap(secondTile);
     await tester.pump();
     await tester.tap(find.byKey(const Key('category-submit-button')));
     await tester.pump();
 
-    expect(find.text('Correct!'), findsOneWidget);
+    expect(find.text('Nice work!'), findsOneWidget);
     expect(find.text('ደህና ነኝ'), findsOneWidget);
   });
+
+  testWidgets('pronunciation skill has listen and confidence controls', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _categoryHarness(categoryDefinitionFor(LearningCategory.pronunciation)),
+    );
+    await tester.pumpAndSettle();
+
+    final playButton = find.byKey(const Key('pronunciation-play-button'));
+    await tester.tap(playButton);
+    await tester.pump();
+    expect(find.text('Playing example'), findsOneWidget);
+
+    await tester.tap(find.text('I can say it'));
+    await tester.pump();
+    expect(find.byKey(const Key('category-submit-button')), findsOneWidget);
+  });
+}
+
+Widget _categoryHarness(CategoryDefinition definition) {
+  return MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(useMaterial3: true),
+    builder: (context, child) {
+      return Overlay(
+        initialEntries: [
+          OverlayEntry(
+            builder: (_) => CategoryLessonPage(definition: definition),
+          ),
+        ],
+      );
+    },
+  );
 }
