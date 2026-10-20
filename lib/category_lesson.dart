@@ -9,6 +9,8 @@ const _categoryDarkGreen = Color(0xFF0E5B39);
 const _categoryBackground = Color(0xFFF6F8F4);
 const _categoryGold = Color(0xFFF3B43F);
 
+enum _LessonPhase { teach, test }
+
 class CategoryLessonPage extends StatefulWidget {
   const CategoryLessonPage({super.key, required this.definition});
 
@@ -32,6 +34,9 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
   bool _isPlaying = false;
   bool _pronunciationReady = false;
   bool _reverseTiles = false;
+  _LessonPhase _phase = _LessonPhase.teach;
+  bool _levelPassed = false;
+  bool _levelFailed = false;
   Timer? _playTimer;
 
   CategoryExercise get _exercise => widget.definition.exercises[_exerciseIndex];
@@ -61,6 +66,42 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
   String get _correctAnswerLabel => _exercise.kind == ExerciseKind.wordBuilding
       ? _exercise.targetTiles.join(' ')
       : _exercise.correctAnswer;
+
+  String get _teachingWord =>
+      _exercise.amharicPrompt ?? _exercise.correctAnswer;
+
+  String get _levelTitle {
+    switch (_exercise.kind) {
+      case ExerciseKind.choice:
+        return 'Recognize the word';
+      case ExerciseKind.wordBuilding:
+        return 'Build the phrase';
+      case ExerciseKind.pronunciation:
+        return 'Say it with confidence';
+      case ExerciseKind.writing:
+        return 'Write the word';
+    }
+  }
+
+  String get _levelDescription {
+    switch (_exercise.kind) {
+      case ExerciseKind.choice:
+        return 'Learn the spelling and meaning before you choose the answer.';
+      case ExerciseKind.wordBuilding:
+        return 'Learn the order of the words before you build the phrase.';
+      case ExerciseKind.pronunciation:
+        return 'Listen, repeat, and mark your confidence before the test.';
+      case ExerciseKind.writing:
+        return 'Look closely at the word, then write it from memory.';
+    }
+  }
+
+  String get _teachTip {
+    if (_exercise.pronunciation != null) {
+      return '$_teachingWord is pronounced ${_exercise.pronunciation}.';
+    }
+    return 'Focus on the shape of the Amharic letters and connect them to the English meaning.';
+  }
 
   bool _isCorrect() {
     switch (_exercise.kind) {
@@ -93,21 +134,50 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
   void _continue() {
     if (!_submitted) return;
 
-    if (_exerciseIndex == widget.definition.exercises.length - 1) {
-      setState(() => _completed = true);
+    if (!_wasCorrect) {
+      setState(() => _levelFailed = true);
       return;
     }
 
     setState(() {
-      _exerciseIndex++;
-      _selectedOption = null;
-      _selectedTiles.clear();
-      _writingController.clear();
-      _submitted = false;
-      _wasCorrect = false;
-      _showHint = false;
-      _pronunciationReady = false;
+      if (_exerciseIndex == widget.definition.exercises.length - 1) {
+        _completed = true;
+      } else {
+        _levelPassed = true;
+      }
     });
+  }
+
+  void _startTest() {
+    setState(() => _phase = _LessonPhase.test);
+  }
+
+  void _nextLevel() {
+    setState(() {
+      _exerciseIndex++;
+      _phase = _LessonPhase.teach;
+      _levelPassed = false;
+      _resetExerciseState();
+    });
+  }
+
+  void _reviewLevel() {
+    setState(() {
+      _levelFailed = false;
+      _phase = _LessonPhase.teach;
+      _resetExerciseState();
+    });
+  }
+
+  void _resetExerciseState() {
+    _selectedOption = null;
+    _selectedTiles.clear();
+    _writingController.clear();
+    _submitted = false;
+    _wasCorrect = false;
+    _showHint = false;
+    _pronunciationReady = false;
+    _isPlaying = false;
   }
 
   void _playPronunciation() {
@@ -136,7 +206,14 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
   @override
   Widget build(BuildContext context) {
     if (_completed) return _buildCompletion(context);
+    if (_levelPassed) return _buildLevelPassed(context);
+    if (_levelFailed) return _buildLevelFailed(context);
+    if (_phase == _LessonPhase.teach) return _buildTeach(context);
 
+    return _buildTest(context);
+  }
+
+  Widget _buildTest(BuildContext context) {
     final progress = (_exerciseIndex + 1) / widget.definition.exercises.length;
 
     return Scaffold(
@@ -203,6 +280,285 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildTeach(BuildContext context) {
+    final progress =
+        (_exerciseIndex + 0.35) / widget.definition.exercises.length;
+
+    return Scaffold(
+      backgroundColor: _categoryBackground,
+      resizeToAvoidBottomInset: false,
+      appBar: _buildAppBar(context, progress),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final horizontalPadding = constraints.maxWidth >= 720 ? 32.0 : 20.0;
+          final availableWidth = constraints.maxWidth - horizontalPadding * 2;
+          final contentWidth = availableWidth > 720 ? 720.0 : availableWidth;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              20,
+              horizontalPadding,
+              32,
+            ),
+            child: Center(
+              child: SizedBox(
+                width: contentWidth,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _TeachMeta(
+                      level: _exerciseIndex + 1,
+                      total: widget.definition.exercises.length,
+                      accentColor: _accentColor,
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(22),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [_categoryDarkGreen, _categoryGreen],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(26),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'LEARN FIRST',
+                            style: TextStyle(
+                              color: Color(0xFFB9E6C9),
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.1,
+                              fontSize: 12,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _levelTitle,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 26,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _levelDescription,
+                            style: const TextStyle(color: Color(0xFFD6F1DE)),
+                          ),
+                          const SizedBox(height: 22),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(18),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.18),
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Text(
+                                  _teachingWord,
+                                  key: const Key('teaching-word'),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 34,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                if (_exercise.pronunciation != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    '/ ${_exercise.pronunciation} /',
+                                    style: const TextStyle(
+                                      color: Color(0xFFD6F1DE),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    _TeachTip(
+                      icon: Icons.lightbulb_rounded,
+                      title: 'Remember this',
+                      text: _teachTip,
+                      accentColor: _accentColor,
+                    ),
+                    const SizedBox(height: 12),
+                    _TeachTip(
+                      icon: Icons.flag_rounded,
+                      title: 'Then pass the test',
+                      text: 'Answer one focused challenge to unlock the next level.',
+                      accentColor: _categoryGold,
+                    ),
+                    const SizedBox(height: 24),
+                    _buildTeachAction(),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildTeachAction() {
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        key: const Key('start-test-button'),
+        onPressed: _startTest,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(double.infinity, 56),
+          backgroundColor: _accentColor,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(17),
+          ),
+        ),
+        icon: const Icon(Icons.play_arrow_rounded),
+        label: const Text(
+          'Start level test',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLevelPassed(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _categoryBackground,
+      appBar: _buildAppBar(
+        context,
+        (_exerciseIndex + 1) / widget.definition.exercises.length,
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              children: [
+                const _CelebrationBadge(key: Key('level-celebration-badge')),
+                const SizedBox(height: 18),
+                Text(
+                  'Level passed!',
+                  key: const Key('level-passed-title'),
+                  style: Theme.of(context).textTheme.headlineMedium
+                      ?.copyWith(fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'You mastered ${_levelTitle.toLowerCase()}.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.black54),
+                ),
+                const SizedBox(height: 20),
+                _AchievementStrip(
+                  accentColor: _accentColor,
+                  label: 'Level ${_exerciseIndex + 1}',
+                  value: '+10 XP',
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const Key('next-level-button'),
+                    onPressed: _nextLevel,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 56),
+                    ),
+                    icon: const Icon(Icons.arrow_forward_rounded),
+                    label: const Text(
+                      'Next level',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLevelFailed(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _categoryBackground,
+      appBar: _buildAppBar(
+        context,
+        (_exerciseIndex + 1) / widget.definition.exercises.length,
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              children: [
+                Container(
+                  width: 88,
+                  height: 88,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.refresh_rounded,
+                    size: 42,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'Review and try again',
+                  key: const Key('level-retry-title'),
+                  style: Theme.of(context).textTheme.headlineMedium
+                      ?.copyWith(fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'That level is not lost. Review the teaching card and take the test again.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.black54),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const Key('review-level-button'),
+                    onPressed: _reviewLevel,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 56),
+                    ),
+                    icon: const Icon(Icons.menu_book_rounded),
+                    label: const Text(
+                      'Review level',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -585,19 +941,7 @@ class _CategoryLessonPageState extends State<CategoryLessonPage> {
             constraints: const BoxConstraints(maxWidth: 560),
             child: Column(
               children: [
-                Container(
-                  width: 92,
-                  height: 92,
-                  decoration: BoxDecoration(
-                    color: _accentColor.withValues(alpha: 0.13),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.celebration_rounded,
-                    color: _accentColor,
-                    size: 46,
-                  ),
-                ),
+                const _CelebrationBadge(key: Key('celebration-badge')),
                 const SizedBox(height: 22),
                 Text(
                   'Skill complete!',
@@ -685,6 +1029,210 @@ class _StatusPill extends StatelessWidget {
           Icon(icon, color: color, size: 16),
           const SizedBox(width: 4),
           Text(value, style: const TextStyle(fontWeight: FontWeight.w900)),
+        ],
+      ),
+    );
+  }
+}
+
+class _TeachMeta extends StatelessWidget {
+  const _TeachMeta({
+    required this.level,
+    required this.total,
+    required this.accentColor,
+  });
+
+  final int level;
+  final int total;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(Icons.menu_book_rounded, color: accentColor, size: 20),
+        const SizedBox(width: 8),
+        Text(
+          'Level $level of $total',
+          style: TextStyle(color: accentColor, fontWeight: FontWeight.w900),
+        ),
+        const Spacer(),
+        const Text(
+          'TEACH',
+          style: TextStyle(
+            color: Colors.black45,
+            fontSize: 11,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TeachTip extends StatelessWidget {
+  const _TeachTip({
+    required this.icon,
+    required this.title,
+    required this.text,
+    required this.accentColor,
+  });
+
+  final IconData icon;
+  final String title;
+  final String text;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: accentColor, size: 21),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 3),
+                Text(text, style: const TextStyle(color: Colors.black54)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CelebrationBadge extends StatelessWidget {
+  const _CelebrationBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 150,
+      height: 150,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned(
+            top: 8,
+            left: 22,
+            child: _Spark(color: _categoryGold, size: 18),
+          ),
+          Positioned(
+            top: 24,
+            right: 18,
+            child: _Spark(color: _categoryGreen, size: 14),
+          ),
+          Positioned(
+            bottom: 18,
+            left: 10,
+            child: _Spark(color: Colors.deepOrange, size: 13),
+          ),
+          Positioned(
+            bottom: 12,
+            right: 20,
+            child: _Spark(color: const Color(0xFF9B57C7), size: 18),
+          ),
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.65, end: 1),
+            duration: const Duration(milliseconds: 800),
+            curve: Curves.elasticOut,
+            builder: (context, scale, child) =>
+                Transform.scale(scale: scale, child: child),
+            child: Container(
+              width: 96,
+              height: 96,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE8F4EC),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: _categoryGreen.withValues(alpha: 0.22),
+                  width: 5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: _categoryGreen.withValues(alpha: 0.18),
+                    blurRadius: 22,
+                    spreadRadius: 3,
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.emoji_events_rounded,
+                color: _categoryGreen,
+                size: 50,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Spark extends StatelessWidget {
+  const _Spark({required this.color, required this.size});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Icon(Icons.auto_awesome_rounded, color: color, size: size);
+  }
+}
+
+class _AchievementStrip extends StatelessWidget {
+  const _AchievementStrip({
+    required this.accentColor,
+    required this.label,
+    required this.value,
+  });
+
+  final Color accentColor;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.check_circle_rounded, color: accentColor, size: 24),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(color: accentColor, fontWeight: FontWeight.w900),
+          ),
         ],
       ),
     );

@@ -47,6 +47,15 @@ feedback, XP feedback, and a clear next-step action. Word building supports
 tap-to-place tiles, remove-to-correct, shuffle, clear, and dragging from the
 tile handle into the answer tray.
 
+Every skill is now structured as three levels:
+
+1. **Teach** — learn the target word, pronunciation, and tip.
+2. **Test** — complete the focused exercise.
+3. **Pass** — celebrate the result and unlock the next level.
+
+Passing all levels ends with an animated achievement screen. A failed level
+uses a review-and-retry flow instead of silently advancing.
+
 Pronunciation is currently self-guided; microphone scoring is intentionally left
 for a later iteration.
 

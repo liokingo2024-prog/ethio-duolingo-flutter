@@ -102,6 +102,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await _startLevelTest(tester);
     await tester.tap(find.byKey(const Key('category-answer-0')));
     await tester.pump();
     expect(find.text('A'), findsOneWidget);
@@ -126,6 +127,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await _startLevelTest(tester);
     await tester.tap(find.byKey(const Key('category-answer-1')));
     await tester.pump();
 
@@ -146,6 +148,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await _startLevelTest(tester);
     await tester.enterText(find.byKey(const Key('writing-input')), 'ሰላም');
     await tester.pump();
     await tester.tap(find.byKey(const Key('category-submit-button')));
@@ -162,6 +165,7 @@ void main() {
       _categoryHarness(categoryDefinitionFor(LearningCategory.wordBuilding)),
     );
     await tester.pumpAndSettle();
+    await _startLevelTest(tester);
     final firstTile = find.byKey(const Key('word-tile-1'));
     final secondTile = find.byKey(const Key('word-tile-0'));
     await tester.dragFrom(const Offset(400, 300), const Offset(0, -180));
@@ -185,6 +189,7 @@ void main() {
       _categoryHarness(categoryDefinitionFor(LearningCategory.pronunciation)),
     );
     await tester.pumpAndSettle();
+    await _startLevelTest(tester);
 
     final playButton = find.byKey(const Key('pronunciation-play-button'));
     await tester.tap(playButton);
@@ -194,6 +199,38 @@ void main() {
     await tester.tap(find.text('I can say it'));
     await tester.pump();
     expect(find.byKey(const Key('category-submit-button')), findsOneWidget);
+  });
+
+  testWidgets('passing a level unlocks the next level and final celebration', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _categoryHarness(categoryDefinitionFor(LearningCategory.spelling)),
+    );
+    await tester.pumpAndSettle();
+
+    for (final answerIndex in <int>[0, 1]) {
+      await _startLevelTest(tester);
+      await tester.tap(find.byKey(ValueKey('category-answer-$answerIndex')));
+      await tester.pump();
+      await _tapCategoryAction(tester, 'category-submit-button');
+      await _tapCategoryAction(tester, 'category-continue-button');
+      expect(find.byKey(const Key('level-passed-title')), findsOneWidget);
+      await _tapCategoryAction(tester, 'next-level-button');
+      expect(
+        find.textContaining('Level ${answerIndex + 2} of 3'),
+        findsOneWidget,
+      );
+    }
+
+    await _startLevelTest(tester);
+    await tester.tap(find.byKey(const Key('category-answer-1')));
+    await tester.pump();
+    await _tapCategoryAction(tester, 'category-submit-button');
+    await _tapCategoryAction(tester, 'category-continue-button');
+
+    expect(find.byKey(const Key('category-completion-title')), findsOneWidget);
+    expect(find.byKey(const Key('celebration-badge')), findsOneWidget);
   });
 }
 
@@ -211,4 +248,20 @@ Widget _categoryHarness(CategoryDefinition definition) {
       );
     },
   );
+}
+
+Future<void> _startLevelTest(WidgetTester tester) async {
+  final startButton = find.byKey(const Key('start-test-button'));
+  await tester.scrollUntilVisible(startButton, 120);
+  await tester.pumpAndSettle();
+  await tester.tap(startButton);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapCategoryAction(WidgetTester tester, String key) async {
+  final action = find.byKey(Key(key));
+  await tester.scrollUntilVisible(action, 120);
+  await tester.pumpAndSettle();
+  await tester.tap(action);
+  await tester.pumpAndSettle();
 }
