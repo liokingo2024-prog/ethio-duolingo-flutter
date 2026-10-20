@@ -15,6 +15,7 @@ RUN apt-get update \
         libglu1-mesa \
         libgtk-3-dev \
         liblzma-dev \
+        libstdc++-12-dev \
         ninja-build \
         pkg-config \
         python3 \
