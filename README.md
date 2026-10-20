@@ -1,7 +1,12 @@
-# Flutter App
+# Ethio Amharic
 
-A clean, testable Flutter starter app. The initial flow is a Material 3 counter
-screen: launch the app, tap **Increment**, and observe the counter update.
+An English-language learning app for Amharic. The first vertical slice is a
+Duolingo-inspired Foundations lesson with five bite-sized multiple-choice
+exercises covering greetings and everyday words.
+
+The product direction is Ethiopian-first: Amharic is the learning language and
+English is the interface language. The app uses original branding and content
+structure rather than copying Duolingo artwork or proprietary assets.
 
 ## Requirements
 
@@ -21,6 +26,14 @@ make deps
 
 `make bootstrap` downloads the pinned SDK only when it is not already present.
 The generated `pubspec.lock` keeps Dart package resolution reproducible.
+
+## Current lesson flow
+
+1. Open the English home screen.
+2. Start **Foundations → Greetings & essentials**.
+3. Answer five Amharic vocabulary questions.
+4. Receive immediate answer feedback and a score.
+5. Return to the path with the daily goal marked complete.
 
 ## Run
 
