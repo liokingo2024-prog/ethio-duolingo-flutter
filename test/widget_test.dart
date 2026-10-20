@@ -21,6 +21,19 @@ void main() {
     expect(find.text('ሰላም'), findsOneWidget);
   });
 
+  testWidgets('home screen exposes the four practice skills', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const FlutterApp());
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Spelling'), findsOneWidget);
+    expect(find.text('Word building'), findsOneWidget);
+    expect(find.text('Pronouncing'), findsOneWidget);
+    expect(find.text('Writing'), findsOneWidget);
+  });
+
   testWidgets('learner can complete the Foundations lesson', (
     WidgetTester tester,
   ) async {
@@ -79,5 +92,52 @@ void main() {
     expect(find.text('Not quite'), findsOneWidget);
     expect(find.text('Correct answer'), findsOneWidget);
     expect(find.byKey(const Key('correct-answer-value')), findsOneWidget);
+  });
+
+  testWidgets('writing skill accepts an Amharic answer', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const FlutterApp());
+
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    final writingCard = find.byKey(const Key('category-card-writing'));
+    await tester.ensureVisible(writingCard);
+    await tester.pumpAndSettle();
+    await tester.tap(writingCard);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('writing-input')), 'ሰላም');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('category-submit-button')));
+    await tester.pump();
+
+    expect(find.text('Correct!'), findsOneWidget);
+    expect(find.byKey(const Key('category-correct-answer')), findsOneWidget);
+  });
+
+  testWidgets('word building accepts ordered Amharic tiles', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const FlutterApp());
+
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    final wordBuildingCard = find.byKey(
+      const Key('category-card-wordBuilding'),
+    );
+    await tester.ensureVisible(wordBuildingCard);
+    await tester.pumpAndSettle();
+    await tester.tap(wordBuildingCard);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('word-tile-1')));
+    await tester.tap(find.byKey(const Key('word-tile-0')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('category-submit-button')));
+    await tester.pump();
+
+    expect(find.text('Correct!'), findsOneWidget);
+    expect(find.text('ደህና ነኝ'), findsOneWidget);
   });
 }

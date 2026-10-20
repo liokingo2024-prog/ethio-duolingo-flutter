@@ -35,6 +35,16 @@ The generated `pubspec.lock` keeps Dart package resolution reproducible.
 4. Receive immediate answer feedback and a score.
 5. Return to the path with the daily goal marked complete.
 
+The home screen also includes four focused practice skills:
+
+- **Spelling** — choose the correctly spelled Amharic word.
+- **Word building** — arrange Amharic word tiles in order.
+- **Pronouncing** — practice aloud with pronunciation guidance and self-marking.
+- **Writing** — type the Amharic answer and receive exact-match feedback.
+
+Pronunciation is currently self-guided; microphone scoring is intentionally left
+for a later iteration.
+
 ## Run
 
 ```sh

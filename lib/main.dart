@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'category_data.dart';
+import 'category_lesson.dart';
 import 'lesson_data.dart';
 
 const _forestGreen = Color(0xFF16834B);
@@ -36,6 +38,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   bool _lessonCompleted = false;
+  final Set<LearningCategory> _completedCategories = <LearningCategory>{};
 
   Future<void> _startLesson() async {
     final completed = await Navigator.of(context).push<bool>(
@@ -46,6 +49,19 @@ class _HomePageState extends State<HomePage> {
 
     if (completed == true && mounted) {
       setState(() => _lessonCompleted = true);
+    }
+  }
+
+  Future<void> _openCategory(LearningCategory category) async {
+    final completed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) =>
+            CategoryLessonPage(definition: categoryDefinitionFor(category)),
+      ),
+    );
+
+    if (completed == true && mounted) {
+      setState(() => _completedCategories.add(category));
     }
   }
 
@@ -101,6 +117,34 @@ class _HomePageState extends State<HomePage> {
           _LessonCard(completed: _lessonCompleted, onPressed: _startLesson),
           const SizedBox(height: 12),
           const _LockedLessonCard(),
+          const SizedBox(height: 28),
+          Text(
+            'Practice skills',
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Strengthen spelling, speaking, and writing.',
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: Colors.black54),
+          ),
+          const SizedBox(height: 12),
+          GridView.count(
+            crossAxisCount: 2,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: 1.08,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: categoryDefinitions.map((definition) {
+              return _SkillCard(
+                definition: definition,
+                completed: _completedCategories.contains(definition.category),
+                onPressed: () => _openCategory(definition.category),
+              );
+            }).toList(),
+          ),
         ],
       ),
     );
@@ -248,6 +292,68 @@ class _LockedLessonCard extends StatelessWidget {
         leading: CircleAvatar(child: Icon(Icons.lock_outline)),
         title: Text('Introductions'),
         subtitle: Text('Complete Foundations to unlock'),
+      ),
+    );
+  }
+}
+
+class _SkillCard extends StatelessWidget {
+  const _SkillCard({
+    required this.definition,
+    required this.completed,
+    required this.onPressed,
+  });
+
+  final CategoryDefinition definition;
+  final bool completed;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: InkWell(
+        key: Key('category-card-${definition.category.name}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  CircleAvatar(
+                    radius: 20,
+                    backgroundColor: const Color(0xFFE8F4EC),
+                    foregroundColor: _forestGreen,
+                    child: Text(
+                      definition.icon,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  if (completed)
+                    const Icon(Icons.check_circle, color: _forestGreen),
+                ],
+              ),
+              const Spacer(),
+              Text(
+                definition.title,
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                completed
+                    ? 'Completed · Practice again'
+                    : definition.description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
