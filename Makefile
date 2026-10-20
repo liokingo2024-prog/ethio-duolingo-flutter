@@ -14,11 +14,11 @@ deps:
 format:
 	@$(DART) format --output=none --set-exit-if-changed lib test
 
-analyze: deps
-	@$(FLUTTER) analyze
+analyze:
+	@$(FLUTTER) analyze --no-pub
 
-test: deps
-	@$(FLUTTER) test
+test:
+	@$(FLUTTER) test --no-pub
 
 check: format analyze test
 
