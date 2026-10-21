@@ -44,8 +44,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     super.initState();
     _idle = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1600),
-    )..repeat(reverse: true);
+      duration: const Duration(seconds: 8),
+    )..repeat();
     _climb = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
@@ -424,15 +424,17 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         final toY = _stepTop(_toStep, contentHeight);
 
         final climbing = _climb.isAnimating;
-        final x = 20 + fromX + (toX - fromX) * travel;
+        final pose = _idlePose(_idle.value);
+        final x =
+            20 + fromX + (toX - fromX) * travel + (climbing ? 0 : pose.lateral);
         // A small arc makes the climb read as stepping up, not sliding.
         final arc = climbing ? -math.sin(math.pi * travel) * 16 : 0.0;
         final y = fromY + (toY - fromY) * travel + arc;
-        final bounce = climbLanding(raw);
+        final landing = climbLanding(raw);
 
         return Positioned(
           left: x - 24,
-          top: y - 70 + bounce,
+          top: y - 70 + landing,
           child: Transform.scale(
             scale: 1 - crouch * 0.05,
             alignment: Alignment.bottomCenter,
@@ -443,11 +445,17 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 child: CustomPaint(
                   key: const Key('home-climber'),
                   painter: _StickFigurePainter(
-                    walking: climbing,
                     phase: climbing
-                        ? travel * math.max(_toStep - _fromStep, 1) * 2
-                        : _idle.value,
-                    breath: bounce,
+                        ? travel *
+                              math.max(_toStep - _fromStep, 1) *
+                              math.pi *
+                              4
+                        : _idle.value * math.pi * 2 * 8,
+                    stride: climbing ? 1 : pose.stride,
+                    armLift: climbing ? 0 : pose.armLift,
+                    legSpread: climbing ? 0 : pose.legSpread,
+                    wave: climbing ? 0 : pose.wave,
+                    bounce: landing + (climbing ? 0 : pose.hop),
                   ),
                 ),
               ),
@@ -456,6 +464,29 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         );
       },
     );
+  }
+
+  /// What the climber does while waiting: pace across the step, wave, then a
+  /// few jumping jacks before resting.
+  _IdlePose _idlePose(double t) {
+    const paceEnd = 0.30;
+    const waveEnd = 0.44;
+    const jackEnd = 0.76;
+
+    if (t < paceEnd) {
+      final p = t / paceEnd;
+      return _IdlePose(lateral: math.sin(p * math.pi * 4) * 16, stride: 1);
+    }
+    if (t < waveEnd) {
+      final lift = math.sin((t - paceEnd) / (waveEnd - paceEnd) * math.pi);
+      return _IdlePose(armLift: lift, wave: lift);
+    }
+    if (t < jackEnd) {
+      final p = (t - waveEnd) / (jackEnd - waveEnd);
+      final open = 0.5 - 0.5 * math.cos((p * 3 % 1.0) * math.pi * 2);
+      return _IdlePose(armLift: open, legSpread: open, hop: open * 3);
+    }
+    return const _IdlePose();
   }
 
   /// A short squash when the climber lands on the next step.
@@ -527,9 +558,13 @@ class _StairStep extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[
-              ScaleTransition(
-                scale: Tween<double>(begin: 0.98, end: 1.03).animate(
-                  CurvedAnimation(parent: idle, curve: Curves.easeInOut),
+              AnimatedBuilder(
+                animation: idle,
+                builder: (context, child) => Transform.scale(
+                  scale:
+                      1 +
+                      0.025 * (0.5 - 0.5 * math.cos(idle.value * math.pi * 2)),
+                  child: child,
                 ),
                 child: Container(
                   width: _stepWidth,
@@ -640,28 +675,67 @@ class _StringerPainter extends CustomPainter {
 }
 
 /// A tiny hand-drawn climber: stick body, swinging limbs, soft shadow.
-class _StickFigurePainter extends CustomPainter {
-  const _StickFigurePainter({
-    required this.walking,
-    required this.phase,
-    required this.breath,
+class _IdlePose {
+  const _IdlePose({
+    this.lateral = 0,
+    this.stride = 0,
+    this.armLift = 0,
+    this.legSpread = 0,
+    this.wave = 0,
+    this.hop = 0,
   });
 
-  final bool walking;
+  /// Sideways drift across the step, in logical pixels.
+  final double lateral;
+
+  /// 0 rest, 1 full walking swing.
+  final double stride;
+
+  /// 0 arms down, 1 arms overhead.
+  final double armLift;
+
+  /// 0 feet together, 1 feet apart.
+  final double legSpread;
+
+  /// 0 no waving, 1 a raised hand waving.
+  final double wave;
+
+  /// Vertical hop in logical pixels.
+  final double hop;
+}
+
+class _StickFigurePainter extends CustomPainter {
+  const _StickFigurePainter({
+    required this.phase,
+    required this.stride,
+    required this.armLift,
+    required this.legSpread,
+    required this.wave,
+    required this.bounce,
+  });
+
   final double phase;
-  final double breath;
+  final double stride;
+  final double armLift;
+  final double legSpread;
+  final double wave;
+  final double bounce;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final swing = walking ? math.sin(phase * math.pi * 2) : 0.0;
-    final bob = walking ? breath : math.sin(phase * math.pi * 2) * 1.2;
-    final origin = Offset(size.width / 2, size.height - 6 + bob * 0.2);
+    final swing = math.sin(phase) * stride;
+    final bob = math.sin(phase * 2).abs() * 1.4 * stride;
+    final origin = Offset(size.width / 2, size.height - 6 + bounce - bob);
 
     final shadow = Paint()
       ..color = Colors.black.withValues(alpha: 0.12)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
     canvas.drawOval(
-      Rect.fromCenter(center: origin.translate(0, 4), width: 26, height: 7),
+      Rect.fromCenter(
+        center: Offset(size.width / 2, size.height - 2),
+        width: 26 - bounce * 2,
+        height: 7,
+      ),
       shadow,
     );
 
@@ -685,15 +759,29 @@ class _StickFigurePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
 
     final hip = origin.translate(0, -24);
-    final shoulder = origin.translate(0, -46);
-    final head = origin.translate(0, -56);
+    final shoulder = origin.translate(swing * 1.5, -46);
+    final head = origin.translate(swing * 1.5, -56);
 
     final legSwing = swing * 9;
-    final armSwing = swing * 8;
-    final leftLeg = hip.translate(-6 - legSwing, 22);
-    final rightLeg = hip.translate(6 + legSwing, 22);
-    final leftArm = shoulder.translate(-9 + armSwing, 14);
-    final rightArm = shoulder.translate(9 - armSwing, 14);
+    final spread = legSpread * 7;
+    final footY = 22 - legSpread * 2;
+    final leftLeg = hip.translate(-6 - spread - legSwing, footY);
+    final rightLeg = hip.translate(6 + spread + legSwing, footY);
+
+    final armSwing = swing * 8 * (1 - armLift);
+    // A wave lifts only the right arm; jumping jacks lift both.
+    final leftLift = armLift * (wave > 0 ? 0.12 : 1);
+    final flutter = math.sin(phase * 4) * 6 * wave;
+    final leftArm = Offset.lerp(
+      shoulder.translate(-9 + armSwing, 14),
+      shoulder.translate(-17, -25),
+      leftLift,
+    )!;
+    final rightArm = Offset.lerp(
+      shoulder.translate(9 - armSwing, 14),
+      shoulder.translate(17 + flutter, -25 + flutter.abs() * 0.3),
+      armLift,
+    )!;
 
     // Halo pass, then the figure itself.
     for (final paint in <Paint>[halo, body]) {
@@ -715,8 +803,11 @@ class _StickFigurePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _StickFigurePainter oldDelegate) =>
       oldDelegate.phase != phase ||
-      oldDelegate.walking != walking ||
-      oldDelegate.breath != breath;
+      oldDelegate.stride != stride ||
+      oldDelegate.armLift != armLift ||
+      oldDelegate.legSpread != legSpread ||
+      oldDelegate.wave != wave ||
+      oldDelegate.bounce != bounce;
 }
 
 class _HeaderPill extends StatelessWidget {

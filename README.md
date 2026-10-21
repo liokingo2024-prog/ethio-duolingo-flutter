@@ -35,10 +35,12 @@ UI is `lib/home_page.dart`; the lesson is `lib/lesson_page.dart`.
 The path is drawn as a staircase: six steps per flight, then a switchback, with a
 stringer running underneath the platforms. Completed steps turn gold with a check,
 the active step is green and breathes, locked steps show their number behind a lock.
-A stick figure stands on the active step; when a level is cleared he crouches, walks
-up the arc to the next step with swinging arms and legs, lands with a small squash,
-and the camera scrolls up behind him. No lesson picker, no skill menu: the app
-chooses the next level.
+A stick figure stands on the active step. While waiting he runs an eight-second
+routine: paces left and right across the step with swinging arms and legs, stops
+to wave, does three jumping jacks with a small hop, then breathes. When a level is
+cleared he crouches, walks up the arc to the next step, lands with a squash, and
+the camera scrolls up behind him. No lesson picker, no skill menu: the app chooses
+the next level.
 
 ## Requirements
 

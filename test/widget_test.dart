@@ -188,6 +188,23 @@ void main() {
     expect(startTop! - endTop!, closeTo(88, 0.5));
   });
 
+  testWidgets('the climber paces across the step while waiting', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const FlutterApp());
+    await tester.pump();
+
+    await tester.pump(const Duration(milliseconds: 1200));
+    final first = _climberLeft(tester);
+    await tester.pump(const Duration(milliseconds: 300));
+    final second = _climberLeft(tester);
+
+    expect(first, isNotNull);
+    expect(second, isNotNull);
+    // The idle routine walks him a few pixels each way on the step.
+    expect((first! - second!).abs(), greaterThan(4));
+  });
+
   testWidgets('locked levels cannot be opened', (WidgetTester tester) async {
     await tester.pumpWidget(const FlutterApp());
     await tester.pump();
@@ -198,6 +215,16 @@ void main() {
     expect(find.text('Pass level 1 first.'), findsOneWidget);
     expect(find.byKey(const Key('lesson-learn-card')), findsNothing);
   });
+}
+
+double? _climberLeft(WidgetTester tester) {
+  final positioned = find
+      .ancestor(
+        of: find.byKey(const Key('home-climber')),
+        matching: find.byType(Positioned),
+      )
+      .first;
+  return tester.widget<Positioned>(positioned).left;
 }
 
 double? _climberTop(WidgetTester tester) {
