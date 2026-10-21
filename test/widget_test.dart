@@ -188,6 +188,23 @@ void main() {
     expect(startTop! - endTop!, closeTo(88, 0.5));
   });
 
+  testWidgets('the climber stands on the tread, not behind it', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const FlutterApp());
+    await tester.pump();
+
+    final tread = tester.getRect(
+      find.byKey(const ValueKey<String>('path-tread-1')),
+    );
+    final climber = tester.getRect(find.byKey(const Key('home-climber')));
+
+    // The painter draws the feet 74 px into its 80 px box; they must land on
+    // the tread's lit top surface, 18 px below its edge.
+    final feet = climber.top + 74;
+    expect(feet - tread.top, closeTo(18, 0.5));
+  });
+
   testWidgets('the climber paces across the step while waiting', (
     WidgetTester tester,
   ) async {

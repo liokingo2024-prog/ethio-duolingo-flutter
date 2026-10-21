@@ -10,12 +10,13 @@ const _darkGreen = Color(0xFF0E5B39);
 const _gold = Color(0xFFF3B43F);
 const _background = Color(0xFFF6F8F4);
 const _ink = Color(0xFF17211B);
-const _stone = Color(0xFFE7EBE6);
 const _stoneDark = Color(0xFFD3DAD2);
 
 const double _stepHeight = 88;
 const double _stepWidth = 78;
 const int _flight = 6;
+const double _treadTop = 22;
+const double _treadFront = 30;
 
 /// The single learning path, drawn as a staircase. There is no lesson picker:
 /// the app decides the next level, and a stick figure climbs one step each time
@@ -434,7 +435,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
         return Positioned(
           left: x - 24,
-          top: y - 70 + landing,
+          top: y - 56 + landing,
           child: Transform.scale(
             scale: 1 - crouch * 0.05,
             alignment: Alignment.bottomCenter,
@@ -516,35 +517,55 @@ class _StairStep extends StatelessWidget {
     final isDone = state == _NodeState.done;
     final isCurrent = state == _NodeState.current;
 
-    final tread = isCurrent
+    // A step is drawn as a lit top surface over a shaded front face, so the
+    // character standing on it has something to stand on.
+    final topFace = isCurrent
         ? const LinearGradient(
-            colors: <Color>[_green, Color(0xFF1E9A58)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            colors: <Color>[Color(0xFF43C588), Color(0xFF1E9A58)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
           )
         : isDone
         ? const LinearGradient(
-            colors: <Color>[Color(0xFFFFF6E2), Color(0xFFFBE7BB)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            colors: <Color>[Color(0xFFFFFBEF), Color(0xFFF7E1AE)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
           )
         : const LinearGradient(
-            colors: <Color>[Color(0xFFF2F4F0), _stone],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            colors: <Color>[Color(0xFFF9FBF7), Color(0xFFE9EDE7)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          );
+
+    final frontFace = isCurrent
+        ? const LinearGradient(
+            colors: <Color>[Color(0xFF128A50), _darkGreen],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          )
+        : isDone
+        ? const LinearGradient(
+            colors: <Color>[Color(0xFFEFD7A0), Color(0xFFE2C489)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          )
+        : const LinearGradient(
+            colors: <Color>[Color(0xFFDDE3DA), Color(0xFFCFD6CC)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
           );
 
     final riser = isCurrent
         ? const Color(0xFF0B4F31)
         : isDone
-        ? const Color(0xFFE0C181)
+        ? const Color(0xFFD3AE6E)
         : _stoneDark;
 
     final label = isCurrent
         ? Colors.white
         : isDone
         ? _darkGreen
-        : Colors.black38;
+        : Colors.black45;
 
     return Material(
       key: ValueKey<String>('path-node-${level.number}'),
@@ -556,7 +577,10 @@ class _StairStep extends StatelessWidget {
           width: _stepWidth,
           height: _stepHeight,
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
+            // The tread must start exactly at the step's top edge: the climber
+            // is positioned from that same line, so end-alignment would leave
+            // him hovering above the platform.
+            mainAxisAlignment: MainAxisAlignment.start,
             children: <Widget>[
               AnimatedBuilder(
                 animation: idle,
@@ -567,10 +591,11 @@ class _StairStep extends StatelessWidget {
                   child: child,
                 ),
                 child: Container(
+                  key: ValueKey<String>('path-tread-${level.number}'),
                   width: _stepWidth,
-                  height: 52,
+                  height: _treadTop + _treadFront,
+                  clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
-                    gradient: tread,
                     borderRadius: BorderRadius.circular(14),
                     boxShadow: <BoxShadow>[
                       BoxShadow(
@@ -583,32 +608,41 @@ class _StairStep extends StatelessWidget {
                     ],
                     border: Border.all(
                       color: isCurrent
-                          ? Colors.white.withValues(alpha: 0.5)
+                          ? Colors.white.withValues(alpha: 0.55)
                           : Colors.white,
                       width: isCurrent ? 2 : 1,
                     ),
                   ),
-                  child: Center(
-                    child: isDone
-                        ? const Icon(
-                            Icons.check_rounded,
-                            color: _darkGreen,
-                            size: 26,
-                          )
-                        : isCurrent
-                        ? const Icon(
-                            Icons.play_arrow_rounded,
-                            color: Colors.white,
-                            size: 30,
-                          )
-                        : Text(
-                            '${level.number}',
-                            style: TextStyle(
-                              color: label,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 16,
-                            ),
+                  child: Column(
+                    children: <Widget>[
+                      Container(
+                        height: _treadTop,
+                        decoration: BoxDecoration(gradient: topFace),
+                      ),
+                      Expanded(
+                        child: Container(
+                          decoration: BoxDecoration(gradient: frontFace),
+                          child: Center(
+                            child: isDone
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    color: _darkGreen,
+                                    size: 24,
+                                  )
+                                : isCurrent
+                                ? const SizedBox.shrink()
+                                : Text(
+                                    '${level.number}',
+                                    style: TextStyle(
+                                      color: label,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 16,
+                                    ),
+                                  ),
                           ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -727,18 +761,6 @@ class _StickFigurePainter extends CustomPainter {
     final bob = math.sin(phase * 2).abs() * 1.4 * stride;
     final origin = Offset(size.width / 2, size.height - 6 + bounce - bob);
 
-    final shadow = Paint()
-      ..color = Colors.black.withValues(alpha: 0.12)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(size.width / 2, size.height - 2),
-        width: 26 - bounce * 2,
-        height: 7,
-      ),
-      shadow,
-    );
-
     final body = Paint()
       ..color = _darkGreen
       ..style = PaintingStyle.stroke
@@ -749,13 +771,6 @@ class _StickFigurePainter extends CustomPainter {
       ..color = const Color(0xFF2AA768)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4.5
-      ..strokeCap = StrokeCap.round;
-
-    // A pale halo keeps the dark figure readable on green steps.
-    final halo = Paint()
-      ..color = Colors.white.withValues(alpha: 0.9)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 8
       ..strokeCap = StrokeCap.round;
 
     final hip = origin.translate(0, -24);
@@ -783,21 +798,30 @@ class _StickFigurePainter extends CustomPainter {
       armLift,
     )!;
 
-    // Halo pass, then the figure itself.
-    for (final paint in <Paint>[halo, body]) {
-      canvas.drawLine(hip, shoulder, paint);
-      canvas.drawLine(hip, leftLeg, paint);
-      canvas.drawLine(hip, rightLeg, paint);
-      canvas.drawLine(shoulder, leftArm, paint);
-      canvas.drawLine(shoulder, rightArm, paint);
-    }
-    canvas.drawLine(hip, rightLeg, accent);
-    canvas.drawCircle(
-      head,
-      10,
-      Paint()..color = Colors.white.withValues(alpha: 0.9),
+    // Halo pass first, then the contact shadow on top of it: without this the
+    // pale cap under the feet reads as a gap, and the figure looks floating.
+    // The contact shadow has to land on the lit tread behind the feet, not on
+    // the shaded front face, or the figure reads as hovering.
+    final lift = (bounce / 4).clamp(0.0, 1.0);
+    final shadow = Paint()
+      ..color = const Color(0xFF07301E).withValues(alpha: 0.30 - lift * 0.14)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, 2);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: origin.translate(0, -1),
+        width: 28 - lift * 9,
+        height: 7 - lift * 2.5,
+      ),
+      shadow,
     );
-    canvas.drawCircle(head, 8.5, Paint()..color = _darkGreen);
+
+    canvas.drawLine(hip, shoulder, body);
+    canvas.drawLine(hip, leftLeg, body);
+    canvas.drawLine(hip, rightLeg, body);
+    canvas.drawLine(shoulder, leftArm, body);
+    canvas.drawLine(shoulder, rightArm, body);
+    canvas.drawLine(hip, rightLeg, accent);
+    canvas.drawCircle(head, 9, Paint()..color = _darkGreen);
   }
 
   @override

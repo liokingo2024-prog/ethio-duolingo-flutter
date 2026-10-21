@@ -33,8 +33,10 @@ UI is `lib/home_page.dart`; the lesson is `lib/lesson_page.dart`.
 ## The staircase
 
 The path is drawn as a staircase: six steps per flight, then a switchback, with a
-stringer running underneath the platforms. Completed steps turn gold with a check,
-the active step is green and breathes, locked steps show their number behind a lock.
+stringer running underneath the platforms. Each step is a block with a lit tread
+over a shaded front face, so the climber has a surface to stand on: his feet land
+on the tread with a contact shadow under them. Completed steps turn gold with a
+check, the active step is green and breathes, locked steps show their number.
 A stick figure stands on the active step. While waiting he runs an eight-second
 routine: paces left and right across the step with swinging arms and legs, stops
 to wave, does three jumping jacks with a small hop, then breathes. When a level is
