@@ -1,4 +1,4 @@
-import 'package:audioplayers/audioplayers.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -80,10 +80,12 @@ class DeviceSpeechService implements SpeechService {
   Future<bool> _playClip(String asset) async {
     try {
       await _player.stop();
-      await _player.setSource(AssetSource(asset));
-      final done = _player.onPlayerComplete.first;
-      await _player.resume();
-      await done.timeout(const Duration(seconds: 8), onTimeout: () {});
+      await _player.setAsset('assets/$asset');
+      // `play` completes when the clip ends; the timeout guards a stalled engine.
+      await _player.play().timeout(
+        const Duration(seconds: 12),
+        onTimeout: () {},
+      );
       return true;
     } catch (_) {
       return false;
