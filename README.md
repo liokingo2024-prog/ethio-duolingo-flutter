@@ -51,7 +51,7 @@ The app uses the device voice rather than bundled recordings:
 
 - **Speaking out.** Every course word ships with a recorded Amharic clip in
   `assets/audio/` (one per spelling, 548 kB in total), played through
-  `audioplayers` by the *Hear it* button on the learn card and on the speaking
+  `just_audio` by the *Hear it* button on the learn card and on the speaking
   question. The audio is the real Amharic pronunciation, works offline, and does
   not depend on an installed voice. If a clip is ever missing, `flutter_tts`
   falls back to the device voice, then to the pronunciation guide.
