@@ -27,7 +27,8 @@ class LevelLessonPage extends StatefulWidget {
   State<LevelLessonPage> createState() => _LevelLessonPageState();
 }
 
-class _LevelLessonPageState extends State<LevelLessonPage> {
+class _LevelLessonPageState extends State<LevelLessonPage>
+    with TickerProviderStateMixin {
   late List<LessonQuestion> _round;
   final List<LessonQuestion> _retryQueue = <LessonQuestion>[];
   final TextEditingController _writingController = TextEditingController();
@@ -55,6 +56,9 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
   bool _speechSkipped = false;
   bool _speechMatched = false;
   String? _spokenWords;
+  late final AnimationController _pulse;
+  late final AnimationController _bars;
+  double _soundLevel = 0.6;
 
   LessonQuestion get _question => _round[_index];
 
@@ -99,10 +103,20 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
     _planned = _round.length;
     _ownsSpeech = widget.speech == null;
     _speech = widget.speech ?? DeviceSpeechService();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+    _bars = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
   }
 
   @override
   void dispose() {
+    _pulse.dispose();
+    _bars.dispose();
     _speech.stopListening();
     if (_ownsSpeech) _speech.dispose();
     _writingController.dispose();
@@ -191,15 +205,17 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
       _isSpeaking = true;
       _audioUnavailable = false;
     });
-    final played = await _speech.speak(
-      amharic: word.amharic,
-      phonetic: word.pronunciation,
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 700));
+    _bars.repeat();
+    // Hold the animation for at least a moment even if playback fails.
+    final results = await Future.wait<Object?>([
+      _speech.speak(amharic: word.amharic, phonetic: word.pronunciation),
+      Future<void>.delayed(const Duration(milliseconds: 450)),
+    ]);
     if (!mounted) return;
+    if (!_isListening) _bars.stop();
     setState(() {
       _isSpeaking = false;
-      _audioUnavailable = !played;
+      _audioUnavailable = results.first != true;
     });
   }
 
@@ -215,8 +231,12 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
       _speechSkipped = false;
       _pronunciationReady = false;
       _speechMatched = false;
+      _soundLevel = 0.6;
     });
+    _pulse.repeat();
+    _bars.repeat();
     final started = await _speech.listen(
+      onLevel: (level) => _soundLevel = level,
       onWords: (words) {
         if (!mounted || words.trim().isEmpty) return;
         // A recogniser may report a final transcript after the session status
@@ -230,6 +250,8 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
       },
       onDone: () {
         if (!mounted) return;
+        _pulse.stop();
+        if (!_isSpeaking) _bars.stop();
         final words = _spokenWords;
         setState(() {
           _isListening = false;
@@ -242,6 +264,8 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
     );
     if (!mounted) return;
     if (!started) {
+      _pulse.stop();
+      if (!_isSpeaking) _bars.stop();
       setState(() {
         _isListening = false;
         _speechSupported = false;
@@ -433,12 +457,19 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
                                 style: TextButton.styleFrom(
                                   foregroundColor: Colors.white,
                                 ),
-                                icon: Icon(
-                                  _isSpeaking
-                                      ? Icons.graphic_eq
-                                      : Icons.volume_up_rounded,
-                                  size: 18,
-                                ),
+                                icon: _isSpeaking
+                                    ? _Equalizer(
+                                        key: const Key('lesson-learn-bars'),
+                                        animation: _bars,
+                                        color: Colors.white,
+                                        height: 14,
+                                        bars: 4,
+                                        level: 0.7,
+                                      )
+                                    : const Icon(
+                                        Icons.volume_up_rounded,
+                                        size: 18,
+                                      ),
                                 label: Text(
                                   _isSpeaking ? 'Playing…' : 'Hear it',
                                 ),
@@ -787,12 +818,17 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
           ),
           child: Column(
             children: <Widget>[
-              Text(
-                word.amharic,
-                style: const TextStyle(
-                  color: _darkGreen,
-                  fontSize: 40,
-                  fontWeight: FontWeight.w900,
+              AnimatedScale(
+                scale: _isSpeaking ? 1.05 : 1,
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutBack,
+                child: Text(
+                  word.amharic,
+                  style: const TextStyle(
+                    color: _darkGreen,
+                    fontSize: 40,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -807,9 +843,15 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
               FilledButton.tonalIcon(
                 key: const Key('lesson-hear-button'),
                 onPressed: _submitted ? null : () => _speakWord(word),
-                icon: Icon(
-                  _isSpeaking ? Icons.graphic_eq : Icons.volume_up_rounded,
-                ),
+                icon: _isSpeaking
+                    ? _Equalizer(
+                        key: const Key('lesson-playing-bars'),
+                        animation: _bars,
+                        color: _green,
+                        height: 16,
+                        bars: 4,
+                      )
+                    : const Icon(Icons.volume_up_rounded),
                 label: Text(_isSpeaking ? 'Playing…' : 'Hear it'),
               ),
               if (_audioUnavailable) ...<Widget>[
@@ -829,7 +871,17 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
           _speechUnavailable()
         else ...<Widget>[
           Center(child: _micButton()),
-          const SizedBox(height: 10),
+          if (_isListening) ...<Widget>[
+            _Equalizer(
+              key: const Key('lesson-listening-bars'),
+              animation: _bars,
+              color: _green,
+              level: _soundLevel,
+              height: 26,
+            ),
+            const SizedBox(height: 8),
+          ] else
+            const SizedBox(height: 10),
           Text(
             _isListening
                 ? 'Listening… say it now'
@@ -874,25 +926,62 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
     return GestureDetector(
       key: const Key('lesson-mic-button'),
       onTap: _submitted ? null : _toggleListening,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        width: _isListening ? 104 : 92,
-        height: _isListening ? 104 : 92,
+      child: SizedBox(
+        width: 150,
+        height: 150,
+        child: AnimatedBuilder(
+          animation: _pulse,
+          builder: (BuildContext context, Widget? child) {
+            final t = _pulse.value;
+            return Stack(
+              alignment: Alignment.center,
+              children: <Widget>[
+                if (_isListening)
+                  for (var ring = 0; ring < 3; ring++)
+                    _haloRing(color, (t + ring / 3) % 1),
+                child!,
+              ],
+            );
+          },
+          child: AnimatedScale(
+            scale: _isListening ? 1.04 : 1,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutBack,
+            child: Container(
+              width: 96,
+              height: 96,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: color.withValues(alpha: _isListening ? 0.18 : 0.10),
+                border: Border.all(color: color, width: 3),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: color.withValues(alpha: _isListening ? 0.30 : 0.16),
+                    blurRadius: _isListening ? 28 : 14,
+                  ),
+                ],
+              ),
+              child: Icon(
+                _isListening ? Icons.stop_rounded : Icons.mic_rounded,
+                color: color,
+                size: 38,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _haloRing(Color color, double progress) {
+    return Opacity(
+      opacity: (1 - progress) * 0.45,
+      child: Container(
+        width: 96 + 54 * progress,
+        height: 96 + 54 * progress,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: color.withValues(alpha: _isListening ? 0.18 : 0.10),
-          border: Border.all(color: color, width: 3),
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: color.withValues(alpha: _isListening ? 0.30 : 0.16),
-              blurRadius: _isListening ? 28 : 14,
-            ),
-          ],
-        ),
-        child: Icon(
-          _isListening ? Icons.stop_rounded : Icons.mic_rounded,
-          color: color,
-          size: 38,
+          border: Border.all(color: color, width: 2),
         ),
       ),
     );
@@ -1546,6 +1635,51 @@ class _Stat extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// A small live spectrum used while audio plays or the mic listens. Heights
+/// follow [level] when the platform reports sound levels, and always animate.
+class _Equalizer extends StatelessWidget {
+  const _Equalizer({
+    super.key,
+    required this.animation,
+    required this.color,
+    this.level = 0.6,
+    this.bars = 5,
+    this.height = 22,
+  });
+
+  final Animation<double> animation;
+  final Color color;
+  final double level;
+  final int bars;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (BuildContext context, Widget? child) {
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: List<Widget>.generate(bars, (int index) {
+            final phase = (animation.value + index / bars) * 2 * math.pi;
+            final wave = 0.5 + 0.5 * math.sin(phase);
+            final amplitude = (0.25 + 0.75 * wave) * (0.45 + 0.55 * level);
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: 1.5),
+              width: 3.5,
+              height: height * (0.3 + 0.7 * amplitude),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.55 + 0.45 * wave),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            );
+          }),
+        );
+      },
     );
   }
 }

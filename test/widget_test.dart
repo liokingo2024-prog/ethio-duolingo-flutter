@@ -5,13 +5,17 @@ import 'package:flutter_app/curriculum.dart';
 import 'package:flutter_app/lesson_page.dart';
 import 'package:flutter_app/main.dart';
 import 'package:flutter_app/speech_service.dart';
+import 'package:flutter_app/word_audio.dart';
 
 /// Records what the app says and replays a transcript instead of using a mic.
 class FakeSpeechService implements SpeechService {
   String? transcript;
   String? spoken;
   bool available = true;
+  bool manual = false;
   int listens = 0;
+  ValueChanged<String>? _onWords;
+  VoidCallback? _onDone;
 
   @override
   Future<bool> speak({
@@ -26,13 +30,26 @@ class FakeSpeechService implements SpeechService {
   Future<bool> listen({
     required ValueChanged<String> onWords,
     required VoidCallback onDone,
+    ValueChanged<double>? onLevel,
   }) async {
     if (!available) return false;
     listens += 1;
+    onLevel?.call(0.78);
+    if (manual) {
+      _onWords = onWords;
+      _onDone = onDone;
+      return true;
+    }
     final text = transcript;
     if (text != null) onWords(text);
     onDone();
     return true;
+  }
+
+  /// Ends a [manual] session the way the recogniser would.
+  void finish(String words) {
+    _onWords?.call(words);
+    _onDone?.call();
   }
 
   @override
@@ -81,6 +98,16 @@ void main() {
         expert.questions.map((q) => q.kind),
         contains(LessonQuestionKind.write),
       );
+    });
+
+    test('every course word has a bundled Amharic recording', () {
+      for (final level in curriculum) {
+        expect(
+          wordAudio.containsKey(level.focus.amharic),
+          isTrue,
+          reason: 'level ${level.number}: ${level.focus.amharic}',
+        );
+      }
     });
 
     test('every question has an answer inside its options', () {
@@ -300,8 +327,10 @@ void main() {
     await tester.tap(find.byKey(const Key('lesson-learn-hear')));
     await tester.pump();
     expect(speech.spoken, 'ሰላም');
-    // Let the button's busy state time out.
+    expect(find.byKey(const Key('lesson-learn-bars')), findsOneWidget);
+    // Let the clip's busy state time out.
     await tester.pump(const Duration(milliseconds: 800));
+    expect(find.byKey(const Key('lesson-learn-bars')), findsNothing);
   });
 
   testWidgets('the speaking question listens and accepts the word', (
@@ -393,6 +422,75 @@ void main() {
     await tester.pump();
     await _tapAndSettle(tester, const ValueKey<String>('lesson-check-button'));
     expect(find.text('Correct!'), findsOneWidget);
+  });
+
+  testWidgets('the microphone pulses and shows the sound while listening', (
+    WidgetTester tester,
+  ) async {
+    speech.manual = true;
+    final level = curriculum.first;
+    final speakQuestion = level.questions.firstWhere(
+      (question) => question.kind == LessonQuestionKind.speak,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LevelLessonPage(level: level, speech: speech),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('lesson-start-button')));
+    await tester.pumpAndSettle();
+    for (final question in level.questions) {
+      if (question.kind == LessonQuestionKind.speak) break;
+      await _answer(tester, question);
+    }
+
+    await tester.tap(find.byKey(const Key('lesson-mic-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Listening… say it now'), findsOneWidget);
+    expect(find.byKey(const Key('lesson-listening-bars')), findsOneWidget);
+
+    speech.finish(speakQuestion.word.pronunciation);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byKey(const Key('lesson-listening-bars')), findsNothing);
+    expect(find.textContaining('Heard'), findsOneWidget);
+    expect(find.text('That sounds right.'), findsOneWidget);
+
+    await _tapAndSettle(tester, const ValueKey<String>('lesson-check-button'));
+    expect(find.text('Correct!'), findsOneWidget);
+  });
+
+  testWidgets('the speaker button animates while the clip plays', (
+    WidgetTester tester,
+  ) async {
+    final level = curriculum.first;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LevelLessonPage(level: level, speech: speech),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('lesson-start-button')));
+    await tester.pumpAndSettle();
+    for (final question in level.questions) {
+      if (question.kind == LessonQuestionKind.speak) break;
+      await _answer(tester, question);
+    }
+
+    final hear = find.byKey(const Key('lesson-hear-button'));
+    await tester.ensureVisible(hear);
+    await tester.pump();
+    await tester.tap(hear);
+    await tester.pump();
+
+    expect(find.byKey(const Key('lesson-playing-bars')), findsOneWidget);
+    expect(find.text('Playing…'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.byKey(const Key('lesson-playing-bars')), findsNothing);
+    expect(find.byKey(const Key('lesson-hear-button')), findsOneWidget);
   });
 }
 

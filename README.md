@@ -49,10 +49,15 @@ the next level.
 
 The app uses the device voice rather than bundled recordings:
 
-- **Speaking out.** `flutter_tts` reads the word from the *Hear it* button on the
-  learn card and on the speaking question. When the device has an Amharic voice
-  (`am-ET`) the Amharic script is spoken; otherwise the pronunciation guide is
-  spoken with the English voice, so there is always something to hear.
+- **Speaking out.** Every course word ships with a recorded Amharic clip in
+  `assets/audio/` (one per spelling, 548 kB in total), played through
+  `audioplayers` by the *Hear it* button on the learn card and on the speaking
+  question. The audio is the real Amharic pronunciation, works offline, and does
+  not depend on an installed voice. If a clip is ever missing, `flutter_tts`
+  falls back to the device voice, then to the pronunciation guide.
+- **Regenerating the clips.** `python3 tool/fetch_audio.py` reads the word bank
+  through `tool/dump_words.dart`, records one file per word, and rewrites
+  `lib/word_audio.dart`.
 - **Hearing you.** The speaking question opens the microphone
   (`speech_to_text`: the Web Speech API in a browser, the platform recogniser on
   Android), shows the live transcript, and when the session ends compares what it
@@ -63,6 +68,10 @@ The app uses the device voice rather than bundled recordings:
 - **Fallbacks.** If the browser has no microphone, no recogniser, or permission is
   refused, the question says so and offers *Skip speaking*. Browsers only grant
   the microphone on `https://` or `localhost`.
+- **Motion.** Playback and listening are animated, not just labelled: the speaker
+  button shows a live equaliser while a clip plays, the word bounces, the
+  microphone grows a shadow and three expanding halo rings while it records, and
+  a spectrum under it follows the microphone level reported by the recogniser.
 
 On Android the manifest declares `RECORD_AUDIO` and `INTERNET`, and adds the
 `TTS_SERVICE` and `RecognitionService` query intents so the plugins can see the

@@ -1,24 +1,32 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+
+import 'word_audio.dart';
 
 /// Plays a word out loud and listens to the learner say it back.
 ///
 /// The app talks to this interface so widget tests can run without the
 /// platform plugins.
 abstract class SpeechService {
-  /// Speaks [amharic], or [phonetic] when the device has no Amharic voice.
-  /// Returns false when the platform cannot play audio at all.
+  /// Plays the bundled Amharic clip for [amharic]. Falls back to the device
+  /// voice (Amharic if available, otherwise [phonetic]) and returns false when
+  /// the platform cannot play audio at all.
+  ///
+  /// The future completes when the audio has finished.
   Future<bool> speak({required String amharic, required String phonetic});
 
   /// Starts a listening session.
   ///
-  /// [onWords] may fire several times with partial transcripts. [onDone] fires
-  /// once when the session ends, with or without a transcript. Returns false
-  /// when the microphone is unavailable or permission was refused.
+  /// [onWords] may fire several times with partial transcripts. [onLevel] fires
+  /// with the microphone loudness between 0 and 1. [onDone] fires once when the
+  /// session ends, with or without a transcript. Returns false when the
+  /// microphone is unavailable or permission was refused.
   Future<bool> listen({
     required ValueChanged<String> onWords,
     required VoidCallback onDone,
+    ValueChanged<double>? onLevel,
   });
 
   Future<void> stopListening();
@@ -26,9 +34,10 @@ abstract class SpeechService {
   void dispose();
 }
 
-/// Real implementation: browser speech synthesis + speech recognition on web,
-/// the platform TTS engine and recognizer on Android.
+/// Real implementation: bundled recordings, with browser speech synthesis and
+/// speech recognition on web, and the platform engines on Android.
 class DeviceSpeechService implements SpeechService {
+  final AudioPlayer _player = AudioPlayer();
   final FlutterTts _tts = FlutterTts();
   final SpeechToText _stt = SpeechToText();
 
@@ -66,12 +75,31 @@ class DeviceSpeechService implements SpeechService {
     }
   }
 
+  /// Plays the recorded Amharic clip, which needs no installed voice and works
+  /// offline. Returns false when the word has no clip or playback failed.
+  Future<bool> _playClip(String asset) async {
+    try {
+      await _player.stop();
+      await _player.setSource(AssetSource(asset));
+      final done = _player.onPlayerComplete.first;
+      await _player.resume();
+      await done.timeout(const Duration(seconds: 8), onTimeout: () {});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Future<bool> speak({
     required String amharic,
     required String phonetic,
   }) async {
     if (_disposed) return false;
+
+    final clip = wordAudio[amharic];
+    if (clip != null && await _playClip(clip)) return true;
+
     await _configureTts();
     try {
       await _tts.stop();
@@ -86,6 +114,7 @@ class DeviceSpeechService implements SpeechService {
   Future<bool> listen({
     required ValueChanged<String> onWords,
     required VoidCallback onDone,
+    ValueChanged<double>? onLevel,
   }) async {
     if (_disposed || _canListen == false) return false;
 
@@ -130,6 +159,9 @@ class DeviceSpeechService implements SpeechService {
           if (result.recognizedWords.trim().isEmpty) return;
           onWords(result.recognizedWords);
         },
+        onSoundLevelChange: onLevel == null
+            ? null
+            : (level) => onLevel(((level + 2) / 12).clamp(0.0, 1.0)),
         listenOptions: SpeechListenOptions(
           listenFor: const Duration(seconds: 8),
           pauseFor: const Duration(seconds: 3),
@@ -163,6 +195,7 @@ class DeviceSpeechService implements SpeechService {
   @override
   void dispose() {
     _disposed = true;
+    _player.dispose();
     _tts.stop();
     _stt.cancel();
   }
