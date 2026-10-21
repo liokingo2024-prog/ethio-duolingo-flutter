@@ -1294,7 +1294,14 @@ class _Stat extends StatelessWidget {
             children: <Widget>[
               Icon(icon, color: color, size: 18),
               const SizedBox(width: 6),
-              Text(label, style: const TextStyle(color: Colors.black45)),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.black45),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 4),

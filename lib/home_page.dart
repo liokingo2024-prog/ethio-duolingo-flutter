@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'curriculum.dart';
@@ -8,9 +10,16 @@ const _darkGreen = Color(0xFF0E5B39);
 const _gold = Color(0xFFF3B43F);
 const _background = Color(0xFFF6F8F4);
 const _ink = Color(0xFF17211B);
+const _stone = Color(0xFFE7EBE6);
+const _stoneDark = Color(0xFFD3DAD2);
 
-/// The single learning path. There is no lesson picker: the app decides the
-/// next level, exactly like a Duolingo path.
+const double _stepHeight = 88;
+const double _stepWidth = 78;
+const int _flight = 6;
+
+/// The single learning path, drawn as a staircase. There is no lesson picker:
+/// the app decides the next level, and a stick figure climbs one step each time
+/// a level is cleared.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -18,39 +27,70 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse;
+class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
+  late final AnimationController _idle;
+  late final AnimationController _climb;
   late final ScrollController _scroll;
+
   int _completed = 0;
   int _xp = 0;
+  int _fromStep = 0;
+  int _toStep = 0;
 
   LevelSpec get _currentLevel => curriculum[_completed.clamp(0, 99)];
 
   @override
   void initState() {
     super.initState();
-    _pulse = AnimationController(
+    _idle = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
-      lowerBound: 0.96,
-      upperBound: 1.04,
+      duration: const Duration(milliseconds: 1600),
     )..repeat(reverse: true);
-    _scroll = ScrollController(initialScrollOffset: _offsetForCurrent());
+    _climb = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _scroll = ScrollController();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToCurrent());
   }
 
   @override
   void dispose() {
-    _pulse.dispose();
+    _idle.dispose();
+    _climb.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  /// Keeps the active node just above the header instead of off-screen.
-  double _offsetForCurrent() {
-    final offset = _completed * 104.0 - 180;
-    return offset < 0 ? 0 : offset;
+  double _stepTop(int index, double contentHeight) =>
+      contentHeight - 140 - (index + 1) * _stepHeight;
+
+  double _laneX(int index, double width) {
+    final lane = index % _flight;
+    final flightIndex = index ~/ _flight;
+    final span = width - _stepWidth;
+    final ratio = lane / (_flight - 1);
+    return flightIndex.isOdd ? span * (1 - ratio) : span * ratio;
   }
+
+  void _jumpToCurrent({bool animate = false}) {
+    if (!_scroll.hasClients) return;
+    final viewport = _scroll.position.viewportDimension;
+    final contentHeight = _contentHeight;
+    final target = _stepTop(_completed, contentHeight) - viewport * 0.55;
+    final offset = target.clamp(0.0, _scroll.position.maxScrollExtent);
+    if (animate) {
+      _scroll.animateTo(
+        offset,
+        duration: const Duration(milliseconds: 900),
+        curve: Curves.easeInOutCubic,
+      );
+    } else {
+      _scroll.jumpTo(offset);
+    }
+  }
+
+  double get _contentHeight => curriculum.length * _stepHeight + 220;
 
   Future<void> _openLevel(LevelSpec level) async {
     final passed = await Navigator.of(context).push<bool>(
@@ -78,19 +118,20 @@ class _HomePageState extends State<HomePage>
 
     if (passed != true || !mounted) return;
 
+    final advanced = level.number == _completed + 1;
     setState(() {
       _xp += level.xp;
-      if (level.number == _completed + 1) _completed++;
+      if (advanced) {
+        _fromStep = _completed;
+        _completed++;
+        _toStep = math.min(_completed, curriculum.length - 1);
+      }
     });
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
-      _scroll.animateTo(
-        _offsetForCurrent(),
-        duration: const Duration(milliseconds: 480),
-        curve: Curves.easeOutCubic,
-      );
-    });
+    if (advanced) {
+      _climb.forward(from: 0);
+      _jumpToCurrent(animate: true);
+    }
 
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -130,7 +171,7 @@ class _HomePageState extends State<HomePage>
         child: Column(
           children: <Widget>[
             _buildHeader(context),
-            Expanded(child: _buildPath(context)),
+            Expanded(child: _buildStairs(context)),
           ],
         ),
       ),
@@ -178,7 +219,7 @@ class _HomePageState extends State<HomePage>
           const SizedBox(height: 14),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 colors: <Color>[_darkGreen, _green],
@@ -303,42 +344,37 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _buildPath(BuildContext context) {
-    return ListView.builder(
-      key: const Key('home-path'),
-      controller: _scroll,
-      reverse: true,
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-      itemCount: curriculum.length,
-      itemBuilder: (context, index) {
-        // reverse: true puts level 1 at the bottom, like a climbing path.
-        final level = curriculum[index];
-        final state = level.number <= _completed
-            ? _NodeState.done
-            : level.number == _completed + 1
-            ? _NodeState.current
-            : _NodeState.locked;
-        final lane = index % 4;
-        final alignment = switch (lane) {
-          0 => -0.62,
-          1 => -0.18,
-          2 => 0.34,
-          _ => 0.66,
-        };
+  Widget _buildStairs(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = math.max(constraints.maxWidth - 40, 240.0);
+        final contentHeight = _contentHeight;
 
-        return SizedBox(
-          height: 104,
-          child: Align(
-            alignment: Alignment(alignment, 0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+        return SingleChildScrollView(
+          key: const Key('home-path'),
+          controller: _scroll,
+          child: SizedBox(
+            height: contentHeight,
+            child: Stack(
+              clipBehavior: Clip.none,
               children: <Widget>[
-                _PathNode(
-                  level: level,
-                  state: state,
-                  pulse: _pulse,
-                  onPressed: () => _tapNode(level),
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _StringerPainter(
+                      centers: <Offset>[
+                        for (var index = 0; index < curriculum.length; index++)
+                          Offset(
+                            20 + _laneX(index, width) + _stepWidth / 2,
+                            _stepTop(index, contentHeight) + 30,
+                          ),
+                      ],
+                      cleared: _completed,
+                    ),
+                  ),
                 ),
+                for (var index = 0; index < curriculum.length; index++)
+                  _buildStep(index, width, contentHeight),
+                _buildClimber(width, contentHeight),
               ],
             ),
           ),
@@ -346,79 +382,341 @@ class _HomePageState extends State<HomePage>
       },
     );
   }
+
+  Widget _buildStep(int index, double width, double contentHeight) {
+    final level = curriculum[index];
+    final state = level.number <= _completed
+        ? _NodeState.done
+        : level.number == _completed + 1
+        ? _NodeState.current
+        : _NodeState.locked;
+
+    return Positioned(
+      left: 20 + _laneX(index, width),
+      top: _stepTop(index, contentHeight),
+      child: _StairStep(
+        level: level,
+        state: state,
+        idle: _idle,
+        onPressed: () => _tapNode(level),
+      ),
+    );
+  }
+
+  Widget _buildClimber(double width, double contentHeight) {
+    return AnimatedBuilder(
+      animation: Listenable.merge(<Listenable>[_climb, _idle]),
+      builder: (context, child) {
+        final raw = _climb.value;
+        // Pause for a crouch, then travel, so the climb has weight.
+        final travel = Curves.easeInOutCubic.transform(
+          ((raw - 0.08) / 0.84).clamp(0.0, 1.0),
+        );
+        final crouch = raw < 0.08
+            ? raw / 0.08
+            : raw > 0.92
+            ? (1 - raw) / 0.08
+            : 0.0;
+
+        final fromX = _laneX(_fromStep, width) + _stepWidth / 2;
+        final toX = _laneX(_toStep, width) + _stepWidth / 2;
+        final fromY = _stepTop(_fromStep, contentHeight);
+        final toY = _stepTop(_toStep, contentHeight);
+
+        final climbing = _climb.isAnimating;
+        final x = 20 + fromX + (toX - fromX) * travel;
+        // A small arc makes the climb read as stepping up, not sliding.
+        final arc = climbing ? -math.sin(math.pi * travel) * 16 : 0.0;
+        final y = fromY + (toY - fromY) * travel + arc;
+        final bounce = climbLanding(raw);
+
+        return Positioned(
+          left: x - 24,
+          top: y - 70 + bounce,
+          child: Transform.scale(
+            scale: 1 - crouch * 0.05,
+            alignment: Alignment.bottomCenter,
+            child: IgnorePointer(
+              child: SizedBox(
+                width: 48,
+                height: 80,
+                child: CustomPaint(
+                  key: const Key('home-climber'),
+                  painter: _StickFigurePainter(
+                    walking: climbing,
+                    phase: climbing
+                        ? travel * math.max(_toStep - _fromStep, 1) * 2
+                        : _idle.value,
+                    breath: bounce,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// A short squash when the climber lands on the next step.
+  double climbLanding(double raw) {
+    if (!_climb.isAnimating || raw < 0.88) return 0;
+    return math.sin((raw - 0.88) / 0.12 * math.pi) * 2.4;
+  }
 }
 
 enum _NodeState { done, current, locked }
 
-class _PathNode extends StatelessWidget {
-  const _PathNode({
+class _StairStep extends StatelessWidget {
+  const _StairStep({
     required this.level,
     required this.state,
-    required this.pulse,
+    required this.idle,
     required this.onPressed,
   });
 
   final LevelSpec level;
   final _NodeState state;
-  final Animation<double> pulse;
+  final Animation<double> idle;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final isCurrent = state == _NodeState.current;
     final isDone = state == _NodeState.done;
+    final isCurrent = state == _NodeState.current;
 
-    final Color background = isCurrent
-        ? _green
+    final tread = isCurrent
+        ? const LinearGradient(
+            colors: <Color>[_green, Color(0xFF1E9A58)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          )
         : isDone
-        ? const Color(0xFFFFF4DC)
-        : const Color(0xFFE7EBE6);
-    final Color foreground = isCurrent
+        ? const LinearGradient(
+            colors: <Color>[Color(0xFFFFF6E2), Color(0xFFFBE7BB)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          )
+        : const LinearGradient(
+            colors: <Color>[Color(0xFFF2F4F0), _stone],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          );
+
+    final riser = isCurrent
+        ? const Color(0xFF0B4F31)
+        : isDone
+        ? const Color(0xFFE0C181)
+        : _stoneDark;
+
+    final label = isCurrent
         ? Colors.white
         : isDone
         ? _darkGreen
-        : Colors.black26;
+        : Colors.black38;
 
-    final node = Material(
+    return Material(
       key: ValueKey<String>('path-node-${level.number}'),
-      color: background,
-      shape: const CircleBorder(),
-      elevation: isCurrent ? 8 : 0,
-      shadowColor: _green.withValues(alpha: 0.5),
+      color: Colors.transparent,
       child: InkWell(
-        customBorder: const CircleBorder(),
         onTap: onPressed,
+        borderRadius: BorderRadius.circular(16),
         child: SizedBox(
-          width: isCurrent ? 84 : 72,
-          height: isCurrent ? 84 : 72,
-          child: Center(
-            child: isDone
-                ? const Icon(Icons.check_rounded, size: 32)
-                : isCurrent
-                ? const Icon(Icons.play_arrow_rounded, size: 38)
-                : Icon(Icons.lock_outline_rounded, size: 24, color: foreground),
+          width: _stepWidth,
+          height: _stepHeight,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: <Widget>[
+              ScaleTransition(
+                scale: Tween<double>(begin: 0.98, end: 1.03).animate(
+                  CurvedAnimation(parent: idle, curve: Curves.easeInOut),
+                ),
+                child: Container(
+                  width: _stepWidth,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    gradient: tread,
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(
+                        color: isCurrent
+                            ? _green.withValues(alpha: 0.45)
+                            : Colors.black.withValues(alpha: 0.10),
+                        blurRadius: isCurrent ? 18 : 8,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                    border: Border.all(
+                      color: isCurrent
+                          ? Colors.white.withValues(alpha: 0.5)
+                          : Colors.white,
+                      width: isCurrent ? 2 : 1,
+                    ),
+                  ),
+                  child: Center(
+                    child: isDone
+                        ? const Icon(
+                            Icons.check_rounded,
+                            color: _darkGreen,
+                            size: 26,
+                          )
+                        : isCurrent
+                        ? const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 30,
+                          )
+                        : Text(
+                            '${level.number}',
+                            style: TextStyle(
+                              color: label,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 16,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+              // The riser: gives the platform its stair thickness.
+              Container(
+                width: _stepWidth - 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: riser,
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(8),
+                  ),
+                ),
+              ),
+              if (isCurrent)
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: Text(
+                    'START',
+                    style: TextStyle(
+                      color: _green,
+                      fontSize: 10,
+                      letterSpacing: 1.2,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
     );
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        if (isCurrent) ScaleTransition(scale: pulse, child: node) else node,
-        const SizedBox(height: 4),
-        Text(
-          isCurrent ? 'START' : '${level.number}',
-          style: TextStyle(
-            color: isCurrent ? _green : Colors.black38,
-            fontSize: isCurrent ? 11 : 12,
-            letterSpacing: isCurrent ? 1.1 : 0,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-      ],
-    );
   }
+}
+
+/// Draws the staircase stringer: one thick, rounded run between consecutive
+/// steps so the platforms read as a single flight of stairs.
+class _StringerPainter extends CustomPainter {
+  const _StringerPainter({required this.centers, required this.cleared});
+
+  final List<Offset> centers;
+  final int cleared;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (var index = 0; index < centers.length - 1; index++) {
+      final done = index + 1 < cleared;
+      final leading = index + 1 == cleared;
+      final paint = Paint()
+        ..strokeWidth = 18
+        ..strokeCap = StrokeCap.round
+        ..color = done
+            ? const Color(0xFFF3E2BE)
+            : leading
+            ? _green.withValues(alpha: 0.30)
+            : _stoneDark.withValues(alpha: 0.55);
+      canvas.drawLine(centers[index], centers[index + 1], paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _StringerPainter oldDelegate) =>
+      oldDelegate.cleared != cleared || oldDelegate.centers != centers;
+}
+
+/// A tiny hand-drawn climber: stick body, swinging limbs, soft shadow.
+class _StickFigurePainter extends CustomPainter {
+  const _StickFigurePainter({
+    required this.walking,
+    required this.phase,
+    required this.breath,
+  });
+
+  final bool walking;
+  final double phase;
+  final double breath;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final swing = walking ? math.sin(phase * math.pi * 2) : 0.0;
+    final bob = walking ? breath : math.sin(phase * math.pi * 2) * 1.2;
+    final origin = Offset(size.width / 2, size.height - 6 + bob * 0.2);
+
+    final shadow = Paint()
+      ..color = Colors.black.withValues(alpha: 0.12)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    canvas.drawOval(
+      Rect.fromCenter(center: origin.translate(0, 4), width: 26, height: 7),
+      shadow,
+    );
+
+    final body = Paint()
+      ..color = _darkGreen
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.5
+      ..strokeCap = StrokeCap.round;
+
+    final accent = Paint()
+      ..color = const Color(0xFF2AA768)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.5
+      ..strokeCap = StrokeCap.round;
+
+    // A pale halo keeps the dark figure readable on green steps.
+    final halo = Paint()
+      ..color = Colors.white.withValues(alpha: 0.9)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 8
+      ..strokeCap = StrokeCap.round;
+
+    final hip = origin.translate(0, -24);
+    final shoulder = origin.translate(0, -46);
+    final head = origin.translate(0, -56);
+
+    final legSwing = swing * 9;
+    final armSwing = swing * 8;
+    final leftLeg = hip.translate(-6 - legSwing, 22);
+    final rightLeg = hip.translate(6 + legSwing, 22);
+    final leftArm = shoulder.translate(-9 + armSwing, 14);
+    final rightArm = shoulder.translate(9 - armSwing, 14);
+
+    // Halo pass, then the figure itself.
+    for (final paint in <Paint>[halo, body]) {
+      canvas.drawLine(hip, shoulder, paint);
+      canvas.drawLine(hip, leftLeg, paint);
+      canvas.drawLine(hip, rightLeg, paint);
+      canvas.drawLine(shoulder, leftArm, paint);
+      canvas.drawLine(shoulder, rightArm, paint);
+    }
+    canvas.drawLine(hip, rightLeg, accent);
+    canvas.drawCircle(
+      head,
+      10,
+      Paint()..color = Colors.white.withValues(alpha: 0.9),
+    );
+    canvas.drawCircle(head, 8.5, Paint()..color = _darkGreen);
+  }
+
+  @override
+  bool shouldRepaint(covariant _StickFigurePainter oldDelegate) =>
+      oldDelegate.phase != phase ||
+      oldDelegate.walking != walking ||
+      oldDelegate.breath != breath;
 }
 
 class _HeaderPill extends StatelessWidget {

@@ -162,6 +162,32 @@ void main() {
     expect(find.byKey(const Key('lesson-prompt')), findsOneWidget);
   });
 
+  testWidgets('the climber climbs one step when a level is cleared', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const FlutterApp());
+    await tester.pump();
+
+    final startTop = _climberTop(tester);
+    expect(startTop, isNotNull);
+
+    await tester.tap(find.byKey(const Key('continue-lesson-button')));
+    await _settleNavigation(tester);
+    await tester.tap(find.byKey(const Key('lesson-start-button')));
+    await tester.pumpAndSettle();
+    for (final question in curriculum.first.questions) {
+      await _answer(tester, question);
+    }
+    await tester.tap(find.byKey(const Key('lesson-back-button')));
+    await _settleNavigation(tester);
+    await tester.pump(const Duration(milliseconds: 1200));
+
+    final endTop = _climberTop(tester);
+    expect(endTop, isNotNull);
+    // One step up the staircase is 88 logical pixels.
+    expect(startTop! - endTop!, closeTo(88, 0.5));
+  });
+
   testWidgets('locked levels cannot be opened', (WidgetTester tester) async {
     await tester.pumpWidget(const FlutterApp());
     await tester.pump();
@@ -172,6 +198,16 @@ void main() {
     expect(find.text('Pass level 1 first.'), findsOneWidget);
     expect(find.byKey(const Key('lesson-learn-card')), findsNothing);
   });
+}
+
+double? _climberTop(WidgetTester tester) {
+  final positioned = find
+      .ancestor(
+        of: find.byKey(const Key('home-climber')),
+        matching: find.byType(Positioned),
+      )
+      .first;
+  return tester.widget<Positioned>(positioned).top;
 }
 
 Future<void> _settleNavigation(WidgetTester tester) async {
