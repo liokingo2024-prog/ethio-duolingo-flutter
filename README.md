@@ -25,7 +25,7 @@ running out sends the learner through a short review with refilled hearts.
 | 21–40 | Elementary | Adds review questions from earlier words |
 | 41–60 | Intermediate | Phrase building with word tiles |
 | 61–80 | Advanced | Typing the Amharic word |
-| 81–100 | Expert | Longer rounds, speaking checks, phrase production |
+| 81–100 | Expert | Longer rounds and phrase production, all formats mixed |
 
 Level definition and question generation live in `lib/curriculum.dart`; the path
 UI is `lib/home_page.dart`; the lesson is `lib/lesson_page.dart`.
@@ -44,6 +44,29 @@ His contact shadow shrinks and fades as he leaves the tread. When a level is
 cleared he crouches, walks up the arc to the next step, lands with a squash, and
 the camera scrolls up behind him. No lesson picker, no skill menu: the app chooses
 the next level.
+
+## Voice
+
+The app uses the device voice rather than bundled recordings:
+
+- **Speaking out.** `flutter_tts` reads the word from the *Hear it* button on the
+  learn card and on the speaking question. When the device has an Amharic voice
+  (`am-ET`) the Amharic script is spoken; otherwise the pronunciation guide is
+  spoken with the English voice, so there is always something to hear.
+- **Hearing you.** The speaking question opens the microphone
+  (`speech_to_text`: the Web Speech API in a browser, the platform recogniser on
+  Android), shows the live transcript, and when the session ends compares what it
+  heard with the word. The check is lenient: an exact or contained match against
+  the Amharic spelling, or an edit distance close enough to the pronunciation
+  guide. A near miss passes; a different word does not, and is re-queued like any
+  other wrong answer.
+- **Fallbacks.** If the browser has no microphone, no recogniser, or permission is
+  refused, the question says so and offers *Skip speaking*. Browsers only grant
+  the microphone on `https://` or `localhost`.
+
+On Android the manifest declares `RECORD_AUDIO` and `INTERNET`, and adds the
+`TTS_SERVICE` and `RecognitionService` query intents so the plugins can see the
+installed engines.
 
 ## Requirements
 
@@ -96,5 +119,4 @@ make docker-run
 ```
 
 Progress is kept in memory for now: relaunching the app restarts the path at
-level 1. Pronunciation is self-guided; microphone scoring is left for a later
-iteration.
+level 1.

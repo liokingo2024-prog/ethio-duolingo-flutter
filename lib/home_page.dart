@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'curriculum.dart';
 import 'lesson_page.dart';
+import 'speech_service.dart';
 
 const _green = Color(0xFF16834B);
 const _darkGreen = Color(0xFF0E5B39);
@@ -22,13 +23,18 @@ const double _treadFront = 30;
 /// the app decides the next level, and a stick figure climbs one step each time
 /// a level is cleared.
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.speech});
+
+  /// Injected in tests; the platform implementation is used when null.
+  final SpeechService? speech;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
+  late final SpeechService _speech;
+  late final bool _ownsSpeech;
   late final AnimationController _idle;
   late final AnimationController _climb;
   late final ScrollController _scroll;
@@ -52,11 +58,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       duration: const Duration(milliseconds: 900),
     );
     _scroll = ScrollController();
+    _ownsSpeech = widget.speech == null;
+    _speech = widget.speech ?? DeviceSpeechService();
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToCurrent());
   }
 
   @override
   void dispose() {
+    if (_ownsSpeech) _speech.dispose();
     _idle.dispose();
     _climb.dispose();
     _scroll.dispose();
@@ -97,7 +106,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     final passed = await Navigator.of(context).push<bool>(
       PageRouteBuilder<bool>(
         transitionDuration: const Duration(milliseconds: 320),
-        pageBuilder: (_, animation, secondary) => LevelLessonPage(level: level),
+        pageBuilder: (_, animation, secondary) =>
+            LevelLessonPage(level: level, speech: _speech),
         transitionsBuilder: (_, animation, secondary, child) {
           final curved = CurvedAnimation(
             parent: animation,

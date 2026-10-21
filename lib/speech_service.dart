@@ -1,0 +1,164 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+
+/// Plays a word out loud and listens to the learner say it back.
+///
+/// The app talks to this interface so widget tests can run without the
+/// platform plugins.
+abstract class SpeechService {
+  /// Speaks [amharic], or [phonetic] when the device has no Amharic voice.
+  /// Returns false when the platform cannot play audio at all.
+  Future<bool> speak({required String amharic, required String phonetic});
+
+  /// Starts a listening session.
+  ///
+  /// [onWords] may fire several times with partial transcripts. [onDone] fires
+  /// once when the session ends, with or without a transcript. Returns false
+  /// when the microphone is unavailable or permission was refused.
+  Future<bool> listen({
+    required ValueChanged<String> onWords,
+    required VoidCallback onDone,
+  });
+
+  Future<void> stopListening();
+
+  void dispose();
+}
+
+/// Real implementation: browser speech synthesis + speech recognition on web,
+/// the platform TTS engine and recognizer on Android.
+class DeviceSpeechService implements SpeechService {
+  final FlutterTts _tts = FlutterTts();
+  final SpeechToText _stt = SpeechToText();
+
+  bool _ttsConfigured = false;
+  bool _hasAmharicVoice = false;
+  bool? _canListen;
+  bool _finished = false;
+  bool _disposed = false;
+
+  Future<void> _configureTts() async {
+    if (_ttsConfigured) return;
+    _ttsConfigured = true;
+    // Browsers only publish their voice list after it has been requested once.
+    if (kIsWeb) {
+      try {
+        await _tts.getVoices;
+      } catch (_) {
+        // Not fatal: the phonetic fallback still speaks.
+      }
+    }
+    try {
+      _hasAmharicVoice = await _tts.isLanguageAvailable('am-ET') == true;
+    } catch (_) {
+      _hasAmharicVoice = false;
+    }
+    try {
+      await _tts.setLanguage(_hasAmharicVoice ? 'am-ET' : 'en-US');
+      await _tts.setSpeechRate(0.45);
+      await _tts.setPitch(1);
+      await _tts.setVolume(1);
+      await _tts.awaitSpeakCompletion(true);
+    } catch (_) {
+      // Keep platform defaults rather than failing to speak at all.
+    }
+  }
+
+  @override
+  Future<bool> speak({
+    required String amharic,
+    required String phonetic,
+  }) async {
+    if (_disposed) return false;
+    await _configureTts();
+    try {
+      await _tts.stop();
+      await _tts.speak(_hasAmharicVoice ? amharic : phonetic);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> listen({
+    required ValueChanged<String> onWords,
+    required VoidCallback onDone,
+  }) async {
+    if (_disposed || _canListen == false) return false;
+
+    if (_canListen == null) {
+      try {
+        _canListen = await _stt.initialize(
+          onError: (Object error) => _finish(onDone),
+          onStatus: (String status) {
+            if (status == SpeechToText.doneStatus ||
+                status == SpeechToText.notListeningStatus) {
+              _finish(onDone);
+            }
+          },
+        );
+      } catch (_) {
+        _canListen = false;
+      }
+      if (_canListen != true) return false;
+    }
+
+    _finished = false;
+
+    // Use an Amharic recognizer when the device has one; otherwise the default
+    // locale still gives us a usable transcript of the attempt.
+    var locale = 'en_US';
+    try {
+      final locales = await _stt.locales();
+      final amharic = locales
+          .where((locale) => locale.localeId.toLowerCase().startsWith('am'))
+          .toList();
+      if (amharic.isNotEmpty) locale = amharic.first.localeId;
+    } catch (_) {
+      // Locale discovery is best effort.
+    }
+
+    try {
+      await _stt.listen(
+        onResult: (result) {
+          if (result.recognizedWords.trim().isEmpty) return;
+          onWords(result.recognizedWords);
+        },
+        listenOptions: SpeechListenOptions(
+          listenFor: const Duration(seconds: 8),
+          pauseFor: const Duration(seconds: 3),
+          partialResults: true,
+          cancelOnError: true,
+          localeId: locale,
+        ),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _finish(VoidCallback onDone) {
+    if (_finished) return;
+    _finished = true;
+    onDone();
+  }
+
+  @override
+  Future<void> stopListening() async {
+    try {
+      await _stt.stop();
+    } catch (_) {
+      // Nothing to stop.
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _tts.stop();
+    _stt.cancel();
+  }
+}

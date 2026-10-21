@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import 'curriculum.dart';
+import 'speech_service.dart';
 
 const _green = Color(0xFF16834B);
 const _darkGreen = Color(0xFF0E5B39);
@@ -14,9 +16,12 @@ const _ink = Color(0xFF17211B);
 /// question round, then the level summary. The learner cannot pick a format;
 /// the path decides it.
 class LevelLessonPage extends StatefulWidget {
-  const LevelLessonPage({super.key, required this.level});
+  const LevelLessonPage({super.key, required this.level, this.speech});
 
   final LevelSpec level;
+
+  /// Injected in tests; the platform implementation is used when null.
+  final SpeechService? speech;
 
   @override
   State<LevelLessonPage> createState() => _LevelLessonPageState();
@@ -38,10 +43,18 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
   bool _submitted = false;
   bool _wasCorrect = false;
   bool _pronunciationReady = false;
-  bool _isPlaying = false;
+  bool _isSpeaking = false;
+  bool _audioUnavailable = false;
   bool _complete = false;
   bool _outOfHearts = false;
-  Timer? _playTimer;
+
+  late final SpeechService _speech;
+  late final bool _ownsSpeech;
+  bool _isListening = false;
+  bool _speechSupported = true;
+  bool _speechSkipped = false;
+  bool _speechMatched = false;
+  String? _spokenWords;
 
   LessonQuestion get _question => _round[_index];
 
@@ -75,7 +88,7 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
       case LessonQuestionKind.write:
         return _writingController.text.trim() == _question.answer;
       case LessonQuestionKind.speak:
-        return true;
+        return _speechMatched;
     }
   }
 
@@ -84,17 +97,24 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
     super.initState();
     _round = List<LessonQuestion>.of(widget.level.questions);
     _planned = _round.length;
+    _ownsSpeech = widget.speech == null;
+    _speech = widget.speech ?? DeviceSpeechService();
   }
 
   @override
   void dispose() {
-    _playTimer?.cancel();
+    _speech.stopListening();
+    if (_ownsSpeech) _speech.dispose();
     _writingController.dispose();
     super.dispose();
   }
 
   void _submit() {
-    if (!_canSubmit || _submitted) return;
+    if (!_canSubmit || _submitted || _isListening) return;
+    if (_question.kind == LessonQuestionKind.speak) {
+      _speech.stopListening();
+      setState(() => _isListening = false);
+    }
     final correct = _isCorrect;
     setState(() {
       _submitted = true;
@@ -142,7 +162,11 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
     _submitted = false;
     _wasCorrect = false;
     _pronunciationReady = false;
-    _isPlaying = false;
+    _isSpeaking = false;
+    _isListening = false;
+    _speechSkipped = false;
+    _speechMatched = false;
+    _spokenWords = null;
   }
 
   void _reviewLevel() {
@@ -160,11 +184,117 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
     });
   }
 
-  void _playPronunciation() {
-    _playTimer?.cancel();
-    setState(() => _isPlaying = true);
-    _playTimer = Timer(const Duration(milliseconds: 1200), () {
-      if (mounted) setState(() => _isPlaying = false);
+  /// Plays the real audio for [word] and keeps the button busy while it runs.
+  Future<void> _speakWord(CurriculumWord word) async {
+    if (_isSpeaking) return;
+    setState(() {
+      _isSpeaking = true;
+      _audioUnavailable = false;
+    });
+    final played = await _speech.speak(
+      amharic: word.amharic,
+      phonetic: word.pronunciation,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (!mounted) return;
+    setState(() {
+      _isSpeaking = false;
+      _audioUnavailable = !played;
+    });
+  }
+
+  Future<void> _toggleListening() async {
+    if (_submitted) return;
+    if (_isListening) {
+      await _speech.stopListening();
+      return;
+    }
+    setState(() {
+      _isListening = true;
+      _spokenWords = null;
+      _speechSkipped = false;
+      _pronunciationReady = false;
+      _speechMatched = false;
+    });
+    final started = await _speech.listen(
+      onWords: (words) {
+        if (!mounted || words.trim().isEmpty) return;
+        // A recogniser may report a final transcript after the session status
+        // has already flipped to idle, so readiness is set here as well.
+        final matched = _matchesSpeech(words);
+        setState(() {
+          _spokenWords = words;
+          _pronunciationReady = true;
+          _speechMatched = matched;
+        });
+      },
+      onDone: () {
+        if (!mounted) return;
+        final words = _spokenWords;
+        setState(() {
+          _isListening = false;
+          if (words != null && words.trim().isNotEmpty) {
+            _pronunciationReady = true;
+            _speechMatched = _matchesSpeech(words);
+          }
+        });
+      },
+    );
+    if (!mounted) return;
+    if (!started) {
+      setState(() {
+        _isListening = false;
+        _speechSupported = false;
+      });
+    }
+  }
+
+  /// Lenient check: an Amharic recogniser returns the word itself, while an
+  /// English one returns something close to the pronunciation guide.
+  bool _matchesSpeech(String heard) {
+    final spoken = _lettersOnly(heard);
+    if (spoken.isEmpty) return false;
+    final answer = _lettersOnly(_question.answer);
+    final phonetic = _lettersOnly(_question.word.pronunciation);
+    if (spoken == answer ||
+        spoken.contains(answer) ||
+        answer.contains(spoken)) {
+      return true;
+    }
+    if (_similarity(spoken, phonetic) >= 0.55) return true;
+    return answer.length > 4 && _similarity(spoken, answer) >= 0.6;
+  }
+
+  static String _lettersOnly(String value) => value.toLowerCase().replaceAll(
+    RegExp(r'[^\p{L}\p{N}]', unicode: true),
+    '',
+  );
+
+  static double _similarity(String a, String b) {
+    if (a.isEmpty || b.isEmpty) return 0;
+    return 1 - _distance(a, b) / math.max(a.length, b.length);
+  }
+
+  static int _distance(String a, String b) {
+    var previous = List<int>.generate(b.length + 1, (i) => i);
+    for (var i = 0; i < a.length; i++) {
+      final current = <int>[i + 1];
+      for (var j = 0; j < b.length; j++) {
+        final insert = current[j] + 1;
+        final delete = previous[j + 1] + 1;
+        final swap = previous[j] + (a[i] == b[j] ? 0 : 1);
+        current.add(math.min(insert, math.min(delete, swap)));
+      }
+      previous = current;
+    }
+    return previous.last;
+  }
+
+  void _skipSpeaking() {
+    setState(() {
+      _speechSkipped = true;
+      _pronunciationReady = true;
+      _speechMatched = true;
     });
   }
 
@@ -275,22 +405,45 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
                             ),
                           ),
                           const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '/ ${word.pronunciation} /',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
+                          Wrap(
+                            spacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            alignment: WrapAlignment.center,
+                            children: <Widget>[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  '/ ${word.pronunciation} /',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
-                            ),
+                              TextButton.icon(
+                                key: const Key('lesson-learn-hear'),
+                                onPressed: () => _speakWord(word),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                ),
+                                icon: Icon(
+                                  _isSpeaking
+                                      ? Icons.graphic_eq
+                                      : Icons.volume_up_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  _isSpeaking ? 'Playing…' : 'Hear it',
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -616,23 +769,26 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
   Widget _buildSpeaking(BuildContext context) {
     final word = _question.word;
     return Column(
-      children: [
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
         AnimatedContainer(
           duration: const Duration(milliseconds: 240),
           width: double.infinity,
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: _isPlaying ? _green.withValues(alpha: 0.12) : Colors.white,
+            color: _isSpeaking ? _green.withValues(alpha: 0.12) : Colors.white,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: _isPlaying ? _green : Colors.black.withValues(alpha: 0.07),
-              width: _isPlaying ? 2 : 1,
+              color: _isSpeaking
+                  ? _green
+                  : Colors.black.withValues(alpha: 0.07),
+              width: _isSpeaking ? 2 : 1,
             ),
           ),
           child: Column(
-            children: [
+            children: <Widget>[
               Text(
-                _isPlaying ? '•••' : word.amharic,
+                word.amharic,
                 style: const TextStyle(
                   color: _darkGreen,
                   fontSize: 40,
@@ -650,34 +806,113 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
               const SizedBox(height: 12),
               FilledButton.tonalIcon(
                 key: const Key('lesson-hear-button'),
-                onPressed: _playPronunciation,
+                onPressed: _submitted ? null : () => _speakWord(word),
                 icon: Icon(
-                  _isPlaying ? Icons.graphic_eq : Icons.volume_up_rounded,
+                  _isSpeaking ? Icons.graphic_eq : Icons.volume_up_rounded,
                 ),
-                label: Text(_isPlaying ? 'Playing' : 'Hear it'),
+                label: Text(_isSpeaking ? 'Playing…' : 'Hear it'),
               ),
+              if (_audioUnavailable) ...<Widget>[
+                const SizedBox(height: 8),
+                const Text(
+                  'This browser has no audio voice available.',
+                  key: Key('lesson-audio-unavailable'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.black45, fontSize: 12),
+                ),
+              ],
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        SegmentedButton<bool>(
-          key: const Key('lesson-confidence'),
-          segments: const <ButtonSegment<bool>>[
-            ButtonSegment<bool>(
-              value: false,
-              icon: Icon(Icons.replay_rounded),
-              label: Text('Needs practice'),
+        const SizedBox(height: 14),
+        if (!_speechSupported)
+          _speechUnavailable()
+        else ...<Widget>[
+          Center(child: _micButton()),
+          const SizedBox(height: 10),
+          Text(
+            _isListening
+                ? 'Listening… say it now'
+                : _speechSkipped
+                ? 'Skipped — that counts.'
+                : _spokenWords == null
+                ? 'Tap the microphone and say the word'
+                : 'Heard “$_spokenWords”',
+            key: const Key('lesson-speech-status'),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _isListening ? _green : Colors.black54,
+              fontWeight: FontWeight.w700,
             ),
-            ButtonSegment<bool>(
-              value: true,
-              icon: Icon(Icons.thumb_up_alt_outlined),
-              label: Text('I can say it'),
+          ),
+          if (!_isListening && _spokenWords != null) ...<Widget>[
+            const SizedBox(height: 4),
+            Text(
+              _speechMatched
+                  ? 'That sounds right.'
+                  : 'Not quite — try again, or skip.',
+              key: const Key('lesson-speech-verdict'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: _speechMatched ? _green : Colors.redAccent,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ],
-          selected: <bool>{_pronunciationReady},
-          emptySelectionAllowed: true,
-          onSelectionChanged: (selection) =>
-              setState(() => _pronunciationReady = selection.first),
+          TextButton(
+            key: const Key('lesson-speech-skip'),
+            onPressed: _submitted ? null : _skipSpeaking,
+            child: const Text("Can't use the mic? Skip"),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _micButton() {
+    final color = _isListening ? Colors.redAccent : _green;
+    return GestureDetector(
+      key: const Key('lesson-mic-button'),
+      onTap: _submitted ? null : _toggleListening,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        width: _isListening ? 104 : 92,
+        height: _isListening ? 104 : 92,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: color.withValues(alpha: _isListening ? 0.18 : 0.10),
+          border: Border.all(color: color, width: 3),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: color.withValues(alpha: _isListening ? 0.30 : 0.16),
+              blurRadius: _isListening ? 28 : 14,
+            ),
+          ],
+        ),
+        child: Icon(
+          _isListening ? Icons.stop_rounded : Icons.mic_rounded,
+          color: color,
+          size: 38,
+        ),
+      ),
+    );
+  }
+
+  Widget _speechUnavailable() {
+    return Column(
+      children: <Widget>[
+        const Icon(Icons.mic_off_rounded, color: Colors.black38, size: 32),
+        const SizedBox(height: 6),
+        const Text(
+          'The microphone is not available here.',
+          key: Key('lesson-speech-unavailable'),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.black54),
+        ),
+        TextButton(
+          key: const Key('lesson-speech-skip'),
+          onPressed: _submitted ? null : _skipSpeaking,
+          child: const Text('Skip speaking'),
         ),
       ],
     );
@@ -716,7 +951,7 @@ class _LevelLessonPageState extends State<LevelLessonPage> {
           _submitted
               ? 'Continue'
               : isSpeak
-              ? 'I said it'
+              ? 'Check'
               : 'Check answer',
           style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
         ),

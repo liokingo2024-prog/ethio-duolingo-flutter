@@ -429,7 +429,7 @@ LessonQuestion _speak(CurriculumWord word) {
     prompt: 'Say it out loud.',
     answer: word.amharic,
     word: word,
-    hint: 'Listen to the example, repeat it, then mark how it felt.',
+    hint: 'Hear the word, then tap the microphone and repeat it back.',
   );
 }
 
