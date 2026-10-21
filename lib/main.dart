@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'polished_home_page.dart';
+import 'home_page.dart';
 
 const _appGreen = Color(0xFF16834B);
 const _appBackground = Color(0xFFF6F8F4);
@@ -22,7 +22,7 @@ class FlutterApp extends StatelessWidget {
         scaffoldBackgroundColor: _appBackground,
         useMaterial3: true,
       ),
-      home: const PolishedHomePage(),
+      home: const HomePage(),
     );
   }
 }

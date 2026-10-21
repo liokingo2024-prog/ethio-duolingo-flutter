@@ -1,12 +1,34 @@
 # Ethio Amharic
 
-An English-language learning app for Amharic. The first vertical slice is a
-Duolingo-inspired Foundations lesson with five bite-sized multiple-choice
-exercises covering greetings and everyday words.
+An English-interface app for learning Amharic. One fixed path, one hundred
+levels, from single greetings to full phrases — the learner never picks a lesson
+format, the path decides it.
 
-The product direction is Ethiopian-first: Amharic is the learning language and
-English is the interface language. The app uses original branding and content
-structure rather than copying Duolingo artwork or proprietary assets.
+## How a level works
+
+1. **Learn** — the new word, its English meaning, a pronunciation guide and a
+   short tip, plus the words being reviewed.
+2. **Round** — 5 to 8 questions that escalate with difficulty: recognise the
+   word, pick its meaning, review earlier words, build a phrase, type it, say it
+   aloud.
+3. **Summary** — XP, accuracy, and the next level unlocks.
+
+A wrong answer is explained immediately and then asked again at the end of the
+round, so a level only passes when the queue is empty. Five hearts per level;
+running out sends the learner through a short review with refilled hearts.
+
+## Difficulty ladder
+
+| Levels | Band | What the learner does |
+| --- | --- | --- |
+| 1–20 | Beginner | Tap-only questions, heavy explanation, one new word per level |
+| 21–40 | Elementary | Adds review questions from earlier words |
+| 41–60 | Intermediate | Phrase building with word tiles |
+| 61–80 | Advanced | Typing the Amharic word |
+| 81–100 | Expert | Longer rounds, speaking checks, phrase production |
+
+Level definition and question generation live in `lib/curriculum.dart`; the path
+UI is `lib/home_page.dart`; the lesson is `lib/lesson_page.dart`.
 
 ## Requirements
 
@@ -27,38 +49,6 @@ make deps
 `make bootstrap` downloads the pinned SDK only when it is not already present.
 The generated `pubspec.lock` keeps Dart package resolution reproducible.
 
-## Current lesson flow
-
-1. Open the English home screen.
-2. Start **Foundations → Greetings & essentials**.
-3. Answer five Amharic vocabulary questions.
-4. Receive immediate answer feedback and a score.
-5. Return to the path with the daily goal marked complete.
-
-The home screen also includes four focused practice skills:
-
-- **Spelling** — choose the correctly spelled Amharic word.
-- **Word building** — arrange Amharic word tiles in order.
-- **Pronouncing** — practice aloud with pronunciation guidance and self-marking.
-- **Writing** — type the Amharic answer and receive exact-match feedback.
-
-Each skill uses responsive lesson cards, animated selection states, progress
-feedback, XP feedback, and a clear next-step action. Word building supports
-tap-to-place tiles, remove-to-correct, shuffle, clear, and dragging from the
-tile handle into the answer tray.
-
-Every skill is now structured as three levels:
-
-1. **Teach** — learn the target word, pronunciation, and tip.
-2. **Test** — complete the focused exercise.
-3. **Pass** — celebrate the result and unlock the next level.
-
-Passing all levels ends with an animated achievement screen. A failed level
-uses a review-and-retry flow instead of silently advancing.
-
-Pronunciation is currently self-guided; microphone scoring is intentionally left
-for a later iteration.
-
 ## Run
 
 ```sh
@@ -75,7 +65,7 @@ python3 -m http.server 8080 --directory build/web
 ## Test and checks
 
 ```sh
-make test       # widget tests
+make test       # curriculum + widget tests
 make analyze    # static analysis
 make check      # format, analysis, and tests
 ```
@@ -90,4 +80,6 @@ make docker-build
 make docker-run
 ```
 
-The container serves the release web bundle on port `8080`.
+Progress is kept in memory for now: relaunching the app restarts the path at
+level 1. Pronunciation is self-guided; microphone scoring is left for a later
+iteration.

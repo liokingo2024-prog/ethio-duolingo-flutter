@@ -1,125 +1,835 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-import 'lesson_data.dart';
+import 'curriculum.dart';
 
-const _lessonGreen = Color(0xFF16834B);
+const _green = Color(0xFF16834B);
+const _darkGreen = Color(0xFF0E5B39);
+const _gold = Color(0xFFF3B43F);
+const _background = Color(0xFFF6F8F4);
+const _ink = Color(0xFF17211B);
 
-class LessonPage extends StatefulWidget {
-  const LessonPage({super.key, required this.questions});
+/// A single level: a short explanation of the new word, then a five-to-eight
+/// question round, then the level summary. The learner cannot pick a format;
+/// the path decides it.
+class LevelLessonPage extends StatefulWidget {
+  const LevelLessonPage({super.key, required this.level});
 
-  final List<LessonQuestion> questions;
+  final LevelSpec level;
 
   @override
-  State<LessonPage> createState() => _LessonPageState();
+  State<LevelLessonPage> createState() => _LevelLessonPageState();
 }
 
-class _LessonPageState extends State<LessonPage> {
-  int _questionIndex = 0;
-  int _correctAnswers = 0;
+class _LevelLessonPageState extends State<LevelLessonPage> {
+  late List<LessonQuestion> _round;
+  final List<LessonQuestion> _retryQueue = <LessonQuestion>[];
+  final TextEditingController _writingController = TextEditingController();
+  final List<String> _placedTiles = <String>[];
+
+  int _index = 0;
+  int _answered = 0;
+  int _planned = 0;
+  int _correct = 0;
+  int _hearts = 5;
   int? _selectedOption;
-  bool _answered = false;
-  bool _completed = false;
+  bool _showLearn = true;
+  bool _submitted = false;
+  bool _wasCorrect = false;
+  bool _pronunciationReady = false;
+  bool _isPlaying = false;
+  bool _complete = false;
+  bool _outOfHearts = false;
+  Timer? _playTimer;
 
-  LessonQuestion get _question => widget.questions[_questionIndex];
+  LessonQuestion get _question => _round[_index];
 
-  void _checkAnswer() {
-    if (_selectedOption == null || _answered) return;
+  double get _progress =>
+      _planned == 0 ? 0 : (_answered / _planned).clamp(0.0, 1.0);
 
+  bool get _canSubmit {
+    switch (_question.kind) {
+      case LessonQuestionKind.recognize:
+      case LessonQuestionKind.meaning:
+        return _selectedOption != null;
+      case LessonQuestionKind.build:
+        return _placedTiles.isNotEmpty;
+      case LessonQuestionKind.write:
+        return _writingController.text.trim().isNotEmpty;
+      case LessonQuestionKind.speak:
+        return _pronunciationReady;
+    }
+  }
+
+  bool get _isCorrect {
+    switch (_question.kind) {
+      case LessonQuestionKind.recognize:
+      case LessonQuestionKind.meaning:
+        return _question.options[_selectedOption!] == _question.answer;
+      case LessonQuestionKind.build:
+        return _placedTiles.length == _question.targetTiles.length &&
+            _placedTiles.asMap().entries.every(
+              (entry) => entry.value == _question.targetTiles[entry.key],
+            );
+      case LessonQuestionKind.write:
+        return _writingController.text.trim() == _question.answer;
+      case LessonQuestionKind.speak:
+        return true;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _round = List<LessonQuestion>.of(widget.level.questions);
+    _planned = _round.length;
+  }
+
+  @override
+  void dispose() {
+    _playTimer?.cancel();
+    _writingController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_canSubmit || _submitted) return;
+    final correct = _isCorrect;
     setState(() {
-      _answered = true;
-      if (_question.options[_selectedOption!] == _question.correctAnswer) {
-        _correctAnswers++;
-      }
+      _submitted = true;
+      _wasCorrect = correct;
+      if (correct) _correct++;
+      if (!correct && _hearts > 0) _hearts--;
     });
   }
 
   void _continue() {
-    if (!_answered) return;
+    if (!_submitted) return;
 
-    if (_questionIndex == widget.questions.length - 1) {
-      setState(() => _completed = true);
-      return;
+    if (!_wasCorrect) {
+      // Wrong answers are explained, then asked again at the end of the round.
+      _retryQueue.add(_question);
+      if (_hearts == 0) {
+        setState(() {
+          _submitted = false;
+          _outOfHearts = true;
+        });
+        return;
+      }
     }
 
     setState(() {
-      _questionIndex++;
-      _selectedOption = null;
-      _answered = false;
+      _answered++;
+      if (!_wasCorrect) _planned++;
+      if (_index + 1 < _round.length) {
+        _index++;
+      } else if (_retryQueue.isNotEmpty) {
+        _round = List<LessonQuestion>.of(_retryQueue);
+        _retryQueue.clear();
+        _index = 0;
+      } else {
+        _complete = true;
+      }
+      _resetAnswer();
+    });
+  }
+
+  void _resetAnswer() {
+    _selectedOption = null;
+    _placedTiles.clear();
+    _writingController.clear();
+    _submitted = false;
+    _wasCorrect = false;
+    _pronunciationReady = false;
+    _isPlaying = false;
+  }
+
+  void _reviewLevel() {
+    setState(() {
+      _outOfHearts = false;
+      _hearts = 5;
+      _index = 0;
+      _answered = 0;
+      _planned = widget.level.questions.length;
+      _correct = 0;
+      _round = List<LessonQuestion>.of(widget.level.questions);
+      _retryQueue.clear();
+      _showLearn = true;
+      _resetAnswer();
+    });
+  }
+
+  void _playPronunciation() {
+    _playTimer?.cancel();
+    setState(() => _isPlaying = true);
+    _playTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _isPlaying = false);
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_completed) return _buildCompletion(context);
+    if (_complete) return _buildComplete(context);
+    if (_outOfHearts) return _buildOutOfHearts(context);
+    if (_showLearn) return _buildLearn(context);
+    return _buildQuestion(context);
+  }
 
-    final progress = (_questionIndex + 1) / widget.questions.length;
+  // ---------------------------------------------------------------- learn card
 
+  Widget _buildLearn(BuildContext context) {
+    final word = widget.level.focus;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Foundations'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(4),
-          child: LinearProgressIndicator(value: progress),
+      backgroundColor: _background,
+      appBar: _buildAppBar(
+        context,
+        progress: 0,
+        leading: IconButton(
+          key: const Key('lesson-close-button'),
+          tooltip: 'Leave lesson',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.close_rounded),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-        children: [
-          Text(
-            'Lesson ${_questionIndex + 1} of ${widget.questions.length}',
-            key: const Key('lesson-progress'),
-            style: Theme.of(context).textTheme.labelLarge
-                ?.copyWith(color: _lessonGreen, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 22),
-          Text(
-            _question.prompt,
-            style: Theme.of(context).textTheme.headlineSmall
-                ?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          if (_question.amharicPrompt != null) ...[
-            const SizedBox(height: 20),
-            Text(
-              _question.amharicPrompt!,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.displaySmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final padding = constraints.maxWidth >= 720 ? 32.0 : 20.0;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(padding, 20, padding, 32),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _Pill(label: 'LEVEL ${widget.level.number}', color: _green),
+                    const SizedBox(height: 12),
+                    Text(
+                      widget.level.unitTitle,
+                      style: const TextStyle(
+                        color: Colors.black45,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      widget.level.goal,
+                      style: const TextStyle(
+                        color: _ink,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                        height: 1.25,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      key: const Key('lesson-learn-card'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: <Color>[_darkGreen, _green],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(28),
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: _green.withValues(alpha: 0.28),
+                            blurRadius: 24,
+                            offset: const Offset(0, 12),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'THE NEW WORD',
+                            style: TextStyle(
+                              color: Color(0xFFB9E6C9),
+                              fontSize: 11,
+                              letterSpacing: 1.2,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            word.amharic,
+                            key: const Key('lesson-word'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 40,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            word.english,
+                            key: const Key('lesson-translation'),
+                            style: const TextStyle(
+                              color: Color(0xFFD6F1DE),
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '/ ${word.pronunciation} /',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (word.tip != null) ...[
+                      const SizedBox(height: 16),
+                      _TipCard(text: word.tip!),
+                    ],
+                    if (widget.level.review.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        'Quick review',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: _ink,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: widget.level.review
+                            .map(
+                              (word) => Chip(
+                                label: Text(
+                                  '${word.amharic} · ${word.english}',
+                                ),
+                                backgroundColor: Colors.white,
+                                side: BorderSide(
+                                  color: Colors.black.withValues(alpha: 0.06),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        key: const Key('lesson-start-button'),
+                        onPressed: () => setState(() => _showLearn = false),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _green,
+                          minimumSize: const Size(double.infinity, 58),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                        ),
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text(
+                          'Start the level',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Center(
+                      child: Text(
+                        '${widget.level.questionCount} questions · '
+                        '+${widget.level.xp} XP',
+                        style: const TextStyle(color: Colors.black45),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ],
-          const SizedBox(height: 28),
-          ...List.generate(_question.options.length, (index) {
+          );
+        },
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------- round
+
+  Widget _buildQuestion(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _background,
+      appBar: _buildAppBar(
+        context,
+        progress: _progress,
+        leading: IconButton(
+          key: const Key('lesson-close-button'),
+          tooltip: 'Leave lesson',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.close_rounded),
+        ),
+      ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final padding = constraints.maxWidth >= 720 ? 32.0 : 20.0;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(padding, 16, padding, 28),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        _Pill(label: _kindLabel(_question.kind), color: _green),
+                        const Spacer(),
+                        Flexible(
+                          child: Text(
+                            'Question ${_answered + 1} of $_planned',
+                            key: const Key('lesson-question-progress'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(
+                              color: Colors.black54,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 240),
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0.04, 0),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: Column(
+                        key: ValueKey<int>(_index + _round.length * 7),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _question.prompt,
+                            key: const Key('lesson-prompt'),
+                            style: const TextStyle(
+                              color: _ink,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              height: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          _buildAnswerArea(context),
+                        ],
+                      ),
+                    ),
+                    if (_submitted) ...[
+                      const SizedBox(height: 16),
+                      _FeedbackCard(
+                        correct: _wasCorrect,
+                        answer: _question.answer,
+                        pronunciation: _question.word.pronunciation,
+                        heartsRemaining: _hearts,
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    _buildAction(context),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildAnswerArea(BuildContext context) {
+    switch (_question.kind) {
+      case LessonQuestionKind.recognize:
+      case LessonQuestionKind.meaning:
+        return Column(
+          children: List<Widget>.generate(_question.options.length, (index) {
+            final option = _question.options[index];
             return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _AnswerButton(
-                key: ValueKey('answer-$index'),
-                label: _question.options[index],
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _OptionButton(
+                key: ValueKey<String>('answer-option-$index'),
+                label: option,
                 selected: _selectedOption == index,
-                answered: _answered,
-                correct: _question.options[index] == _question.correctAnswer,
+                submitted: _submitted,
+                correct: option == _question.answer,
                 onPressed: () => setState(() => _selectedOption = index),
               ),
             );
           }),
-          if (_answered)
-            _FeedbackCard(
-              question: _question,
-              selectedAnswer: _question.options[_selectedOption!],
-            ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              key: ValueKey(
-                _answered ? 'continue-button' : 'check-answer-button',
-              ),
-              onPressed: _selectedOption == null
+        );
+      case LessonQuestionKind.build:
+        return _buildTiles(context);
+      case LessonQuestionKind.write:
+        return _buildWriting(context);
+      case LessonQuestionKind.speak:
+        return _buildSpeaking(context);
+    }
+  }
+
+  Widget _buildTiles(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Tap the words in the right order',
+          style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: _question.tiles.map((tile) {
+            final used = _placedTiles.contains(tile);
+            return _Tile(
+              key: ValueKey<String>('tile-$tile'),
+              label: tile,
+              used: used,
+              onTap: _submitted
                   ? null
-                  : (_answered ? _continue : _checkAnswer),
-              child: Text(_answered ? 'Continue' : 'Check answer'),
+                  : () {
+                      if (!used) setState(() => _placedTiles.add(tile));
+                    },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 64),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.black.withValues(alpha: 0.08)),
+          ),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _placedTiles.isEmpty
+                ? const <Widget>[
+                    Padding(
+                      padding: EdgeInsets.all(10),
+                      child: Text(
+                        'Your answer appears here',
+                        style: TextStyle(color: Colors.black38),
+                      ),
+                    ),
+                  ]
+                : _placedTiles
+                      .map(
+                        (tile) => _Tile(
+                          key: ValueKey<String>('placed-$tile'),
+                          label: tile,
+                          used: false,
+                          filled: true,
+                          onTap: _submitted
+                              ? null
+                              : () => setState(() => _placedTiles.remove(tile)),
+                        ),
+                      )
+                      .toList(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Text(
+              '${_placedTiles.length}/${_question.targetTiles.length} placed',
+              style: const TextStyle(color: Colors.black45, fontSize: 12),
+            ),
+            const Spacer(),
+            TextButton(
+              key: const Key('lesson-clear-tiles'),
+              onPressed: _placedTiles.isEmpty || _submitted
+                  ? null
+                  : () => setState(_placedTiles.clear),
+              child: const Text('Clear'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildWriting(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.black.withValues(alpha: 0.08)),
+          ),
+          child: TextField(
+            key: const Key('lesson-writing-input'),
+            controller: _writingController,
+            enabled: !_submitted,
+            onChanged: (_) => setState(() {}),
+            textInputAction: TextInputAction.done,
+            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+            decoration: const InputDecoration(
+              border: InputBorder.none,
+              hintText: 'Type in Amharic…',
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _question.hint ?? 'Answer in Amharic.',
+          style: const TextStyle(color: Colors.black45, fontSize: 12),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSpeaking(BuildContext context) {
+    final word = _question.word;
+    return Column(
+      children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 240),
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: _isPlaying ? _green.withValues(alpha: 0.12) : Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: _isPlaying ? _green : Colors.black.withValues(alpha: 0.07),
+              width: _isPlaying ? 2 : 1,
+            ),
+          ),
+          child: Column(
+            children: [
+              Text(
+                _isPlaying ? '•••' : word.amharic,
+                style: const TextStyle(
+                  color: _darkGreen,
+                  fontSize: 40,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '/ ${word.pronunciation} /',
+                style: const TextStyle(
+                  color: Colors.black54,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                key: const Key('lesson-hear-button'),
+                onPressed: _playPronunciation,
+                icon: Icon(
+                  _isPlaying ? Icons.graphic_eq : Icons.volume_up_rounded,
+                ),
+                label: Text(_isPlaying ? 'Playing' : 'Hear it'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        SegmentedButton<bool>(
+          key: const Key('lesson-confidence'),
+          segments: const <ButtonSegment<bool>>[
+            ButtonSegment<bool>(
+              value: false,
+              icon: Icon(Icons.replay_rounded),
+              label: Text('Needs practice'),
+            ),
+            ButtonSegment<bool>(
+              value: true,
+              icon: Icon(Icons.thumb_up_alt_outlined),
+              label: Text('I can say it'),
+            ),
+          ],
+          selected: <bool>{_pronunciationReady},
+          emptySelectionAllowed: true,
+          onSelectionChanged: (selection) =>
+              setState(() => _pronunciationReady = selection.first),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAction(BuildContext context) {
+    final isSpeak = _question.kind == LessonQuestionKind.speak;
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        key: ValueKey<String>(
+          _submitted ? 'lesson-continue-button' : 'lesson-check-button',
+        ),
+        onPressed: _submitted
+            ? _continue
+            : _canSubmit
+            ? _submit
+            : null,
+        style: FilledButton.styleFrom(
+          backgroundColor: _submitted
+              ? (_wasCorrect ? _green : _darkGreen)
+              : _green,
+          minimumSize: const Size(double.infinity, 56),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+        ),
+        icon: Icon(
+          _submitted
+              ? Icons.arrow_forward_rounded
+              : isSpeak
+              ? Icons.check_rounded
+              : Icons.check_circle_outline_rounded,
+        ),
+        label: Text(
+          _submitted
+              ? 'Continue'
+              : isSpeak
+              ? 'I said it'
+              : 'Check answer',
+          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- complete
+
+  Widget _buildComplete(BuildContext context) {
+    final accuracy = _answered == 0 ? 0 : (_correct / _answered * 100).round();
+    return Scaffold(
+      backgroundColor: _background,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                children: [
+                  TweenAnimationBuilder<double>(
+                    tween: Tween<double>(begin: 0.6, end: 1),
+                    duration: const Duration(milliseconds: 520),
+                    curve: Curves.elasticOut,
+                    builder: (context, value, child) =>
+                        Transform.scale(scale: value, child: child),
+                    child: Container(
+                      key: const Key('lesson-complete-badge'),
+                      width: 108,
+                      height: 108,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          colors: <Color>[_gold, Color(0xFFF7D67A)],
+                        ),
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: _gold.withValues(alpha: 0.4),
+                            blurRadius: 26,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.emoji_events_rounded,
+                        size: 54,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Level ${widget.level.number} complete',
+                    key: const Key('lesson-complete-title'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'You can now say ${widget.level.focus.amharic} · '
+                    '${widget.level.focus.english}.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.black54),
+                  ),
+                  const SizedBox(height: 22),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _Stat(
+                          icon: Icons.bolt_rounded,
+                          label: 'XP earned',
+                          value: '+${widget.level.xp}',
+                          color: _gold,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _Stat(
+                          icon: Icons.check_circle_outline_rounded,
+                          label: 'Accuracy',
+                          value: '$accuracy%',
+                          color: _green,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      key: const Key('lesson-back-button'),
+                      onPressed: () => Navigator.of(context).pop(true),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _green,
+                        minimumSize: const Size(double.infinity, 56),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                      icon: const Icon(Icons.arrow_forward_rounded),
+                      label: const Text(
+                        'Continue',
+                        style: TextStyle(fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -127,49 +837,119 @@ class _LessonPageState extends State<LessonPage> {
     );
   }
 
-  Widget _buildCompletion(BuildContext context) {
+  Widget _buildOutOfHearts(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Lesson complete')),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const CircleAvatar(
-                radius: 38,
-                backgroundColor: Color(0xFFE8F4EC),
-                foregroundColor: _lessonGreen,
-                child: Icon(Icons.celebration, size: 40),
+      backgroundColor: _background,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Column(
+                children: [
+                  Container(
+                    width: 92,
+                    height: 92,
+                    decoration: BoxDecoration(
+                      color: Colors.redAccent.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.favorite_border_rounded,
+                      size: 44,
+                      color: Colors.redAccent,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Out of hearts',
+                    key: Key('lesson-out-of-hearts'),
+                    style: TextStyle(
+                      color: _ink,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'No problem — the word is still yours. Review the level '
+                    'and the hearts refill.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.black54),
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      key: const Key('lesson-review-button'),
+                      onPressed: _reviewLevel,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _green,
+                        minimumSize: const Size(double.infinity, 56),
+                      ),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text(
+                        'Review the level',
+                        style: TextStyle(fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 24),
-              Text(
-                'Lesson complete',
-                key: const Key('completion-title'),
-                style: Theme.of(context).textTheme.headlineMedium
-                    ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  PreferredSizeWidget _buildAppBar(
+    BuildContext context, {
+    required double progress,
+    required Widget leading,
+  }) {
+    return AppBar(
+      backgroundColor: _background,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      leading: leading,
+      title: Text(
+        'Level ${widget.level.number} of 100',
+        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+      ),
+      actions: <Widget>[
+        _StatusPill(
+          key: const Key('lesson-hearts'),
+          icon: Icons.favorite_rounded,
+          value: '$_hearts',
+          color: Colors.redAccent,
+        ),
+        const SizedBox(width: 8),
+        _StatusPill(
+          icon: Icons.bolt_rounded,
+          value: '${widget.level.xp} XP',
+          color: _gold,
+        ),
+        const SizedBox(width: 16),
+      ],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: progress),
+              duration: const Duration(milliseconds: 420),
+              curve: Curves.easeOutCubic,
+              builder: (context, value, child) => LinearProgressIndicator(
+                value: value,
+                minHeight: 10,
+                backgroundColor: _green.withValues(alpha: 0.14),
+                color: _green,
               ),
-              const SizedBox(height: 8),
-              Text(
-                '$_correctAnswers/${widget.questions.length} correct',
-                key: const Key('lesson-score'),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'You earned ${_correctAnswers * 10} XP',
-                style: Theme.of(context).textTheme.bodyLarge,
-              ),
-              const SizedBox(height: 28),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  key: const Key('back-to-path-button'),
-                  onPressed: () => Navigator.of(context).pop(true),
-                  child: const Text('Back to path'),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -177,100 +957,352 @@ class _LessonPageState extends State<LessonPage> {
   }
 }
 
-class _AnswerButton extends StatelessWidget {
-  const _AnswerButton({
+String _kindLabel(LessonQuestionKind kind) {
+  switch (kind) {
+    case LessonQuestionKind.recognize:
+      return 'RECOGNIZE';
+    case LessonQuestionKind.meaning:
+      return 'MEANING';
+    case LessonQuestionKind.build:
+      return 'WORD ORDER';
+    case LessonQuestionKind.write:
+      return 'WRITING';
+    case LessonQuestionKind.speak:
+      return 'SPEAKING';
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          letterSpacing: 1,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({
+    super.key,
+    required this.icon,
+    required this.value,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 4),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            child: Text(
+              value,
+              key: ValueKey<String>(value),
+              style: TextStyle(color: color, fontWeight: FontWeight.w900),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OptionButton extends StatelessWidget {
+  const _OptionButton({
     super.key,
     required this.label,
     required this.selected,
-    required this.answered,
+    required this.submitted,
     required this.correct,
     required this.onPressed,
   });
 
   final String label;
   final bool selected;
-  final bool answered;
+  final bool submitted;
   final bool correct;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final showCorrect = answered && correct;
-    final showWrong = answered && selected && !correct;
-    final borderColor = showCorrect
-        ? _lessonGreen
-        : showWrong
-        ? Theme.of(context).colorScheme.error
-        : selected
-        ? _lessonGreen
-        : Colors.black26;
+    Color border = Colors.black.withValues(alpha: 0.08);
+    Color background = Colors.white;
+    Color foreground = _ink;
+    if (submitted) {
+      if (correct) {
+        border = _green;
+        background = const Color(0xFFE8F4EC);
+        foreground = _darkGreen;
+      } else if (selected) {
+        border = Colors.redAccent;
+        background = const Color(0xFFFDECEC);
+        foreground = Colors.red.shade700;
+      }
+    } else if (selected) {
+      border = _green;
+      background = _green.withValues(alpha: 0.08);
+      foreground = _darkGreen;
+    }
 
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton(
-        onPressed: answered ? null : onPressed,
-        style: OutlinedButton.styleFrom(
-          alignment: Alignment.centerLeft,
-          backgroundColor: showCorrect
-              ? const Color(0xFFE8F4EC)
-              : showWrong
-              ? Theme.of(context).colorScheme.errorContainer
-              : selected
-              ? const Color(0xFFE8F4EC)
-              : Colors.white,
-          foregroundColor: Colors.black87,
-          side: BorderSide(color: borderColor, width: selected ? 2 : 1),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+    return AnimatedScale(
+      duration: const Duration(milliseconds: 140),
+      scale: selected && !submitted ? 1.01 : 1,
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: submitted ? null : onPressed,
+          borderRadius: BorderRadius.circular(18),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: border, width: selected ? 2 : 1),
+            ),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if (submitted && correct)
+                  const Icon(Icons.check_circle_rounded, color: _green),
+                if (submitted && !correct && selected)
+                  const Icon(Icons.cancel_rounded, color: Colors.redAccent),
+              ],
+            ),
+          ),
         ),
-        child: Text(label, style: const TextStyle(fontSize: 17)),
+      ),
+    );
+  }
+}
+
+class _Tile extends StatelessWidget {
+  const _Tile({
+    super.key,
+    required this.label,
+    required this.used,
+    required this.onTap,
+    this.filled = false,
+  });
+
+  final String label;
+  final bool used;
+  final VoidCallback? onTap;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: filled ? _green.withValues(alpha: 0.12) : Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: used ? null : onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 160),
+          opacity: used ? 0.28 : 1,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: filled
+                    ? _green.withValues(alpha: 0.4)
+                    : Colors.black.withValues(alpha: 0.08),
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: filled ? _darkGreen : _ink,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
 class _FeedbackCard extends StatelessWidget {
-  const _FeedbackCard({required this.question, required this.selectedAnswer});
+  const _FeedbackCard({
+    required this.correct,
+    required this.answer,
+    required this.pronunciation,
+    required this.heartsRemaining,
+  });
 
-  final LessonQuestion question;
-  final String selectedAnswer;
+  final bool correct;
+  final String answer;
+  final String pronunciation;
+  final int heartsRemaining;
 
   @override
   Widget build(BuildContext context) {
-    final isCorrect = selectedAnswer == question.correctAnswer;
-
-    return Card(
-      color: const Color(0xFFE8F4EC),
-      elevation: 0,
-      child: Padding(
+    final color = correct ? _green : Colors.redAccent;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 220),
+      builder: (context, value, child) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, 10 * (1 - value)),
+          child: child,
+        ),
+      ),
+      child: Container(
+        key: const Key('lesson-feedback'),
+        width: double.infinity,
         padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: correct ? const Color(0xFFE8F4EC) : const Color(0xFFFDECEC),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: color.withValues(alpha: 0.25)),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+          children: <Widget>[
             Text(
-              isCorrect ? 'Correct!' : 'Not quite',
-              key: const Key('feedback-title'),
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: isCorrect
-                    ? _lessonGreen
-                    : Theme.of(context).colorScheme.error,
-                fontWeight: FontWeight.bold,
+              correct ? 'Correct!' : 'Not quite',
+              style: TextStyle(color: color, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              answer,
+              key: const Key('lesson-correct-answer'),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '/ $pronunciation /',
+              style: const TextStyle(color: Colors.black54),
+            ),
+            if (!correct) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                'One heart used · $heartsRemaining left. '
+                'This one comes back at the end.',
+                style: const TextStyle(color: Colors.black54, fontSize: 12),
               ),
-            ),
-            const SizedBox(height: 4),
-            const Text('Correct answer'),
-            const SizedBox(height: 4),
-            Text(
-              question.correctAnswer,
-              key: const Key('correct-answer-value'),
-              style: Theme.of(context).textTheme.titleLarge
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            if (question.pronunciation != null) ...[
-              const SizedBox(height: 4),
-              Text('Pronunciation: ${question.pronunciation}'),
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _TipCard extends StatelessWidget {
+  const _TipCard({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Icon(Icons.lightbulb_rounded, color: _gold, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(color: Colors.black54, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(icon, color: color, size: 18),
+              const SizedBox(width: 6),
+              Text(label, style: const TextStyle(color: Colors.black45)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+          ),
+        ],
       ),
     );
   }
