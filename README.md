@@ -37,9 +37,10 @@ stringer running underneath the platforms. Each step is a block with a lit tread
 over a shaded front face, so the climber has a surface to stand on: his feet land
 on the tread with a contact shadow under them. Completed steps turn gold with a
 check, the active step is green and breathes, locked steps show their number.
-A stick figure stands on the active step. While waiting he runs an eight-second
-routine: paces left and right across the step with swinging arms and legs, stops
-to wave, does three jumping jacks with a small hop, then breathes. When a level is
+A stick figure stands on the active step. While waiting he runs a twelve-second
+exercise loop, all in place: waves, three jumping jacks, two squats with his arms
+out, two star jumps, an arms-overhead stretch that sways side to side, then rests.
+His contact shadow shrinks and fades as he leaves the tread. When a level is
 cleared he crouches, walks up the arc to the next step, lands with a squash, and
 the camera scrolls up behind him. No lesson picker, no skill menu: the app chooses
 the next level.
