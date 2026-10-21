@@ -36,6 +36,7 @@ class DeviceSpeechService implements SpeechService {
   bool _hasAmharicVoice = false;
   bool? _canListen;
   bool _finished = false;
+  bool _sessionActive = false;
   bool _disposed = false;
 
   Future<void> _configureTts() async {
@@ -106,6 +107,7 @@ class DeviceSpeechService implements SpeechService {
     }
 
     _finished = false;
+    _sessionActive = false;
 
     // Use an Amharic recognizer when the device has one; otherwise the default
     // locale still gives us a usable transcript of the attempt.
@@ -121,6 +123,8 @@ class DeviceSpeechService implements SpeechService {
     }
 
     try {
+      // Status callbacks fired while initialising must not end the session.
+      _sessionActive = true;
       await _stt.listen(
         onResult: (result) {
           if (result.recognizedWords.trim().isEmpty) return;
@@ -141,8 +145,9 @@ class DeviceSpeechService implements SpeechService {
   }
 
   void _finish(VoidCallback onDone) {
-    if (_finished) return;
+    if (_finished || !_sessionActive) return;
     _finished = true;
+    _sessionActive = false;
     onDone();
   }
 
