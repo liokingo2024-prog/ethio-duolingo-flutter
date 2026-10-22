@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'curriculum.dart';
 import 'lesson_page.dart';
@@ -20,6 +21,11 @@ const double _stepWidth = 78;
 const int _flight = 6;
 const double _treadTop = 22;
 const double _treadFront = 30;
+
+/// Local progress keys. The path position and the XP total survive a restart,
+/// on the web (localStorage) and on Android (SharedPreferences).
+const String _completedKey = 'completed_levels';
+const String _xpKey = 'total_xp';
 
 /// The single learning path, drawn as a staircase. There is no lesson picker:
 /// the app decides the next level, and a stick figure climbs one step each time
@@ -63,7 +69,42 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _scroll = ScrollController();
     _ownsSpeech = widget.speech == null;
     _speech = widget.speech ?? DeviceSpeechService();
+    _restoreProgress();
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToCurrent());
+  }
+
+  /// Loads the saved path position. A missing or unreadable store simply leaves
+  /// the learner at level 1.
+  Future<void> _restoreProgress() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final int saved = (prefs.getInt(_completedKey) ?? 0).clamp(
+        0,
+        curriculum.length,
+      );
+      final int savedXp = prefs.getInt(_xpKey) ?? 0;
+      if (!mounted) return;
+      if (saved == 0 && savedXp == 0) return;
+      setState(() {
+        _completed = saved;
+        _xp = savedXp;
+        _fromStep = math.min(saved, curriculum.length - 1);
+        _toStep = _fromStep;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToCurrent());
+    } catch (_) {
+      // Storage is unavailable: progress still works for this session.
+    }
+  }
+
+  Future<void> _saveProgress() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_completedKey, _completed);
+      await prefs.setInt(_xpKey, _xp);
+    } catch (_) {
+      // Storage is unavailable: progress still works for this session.
+    }
   }
 
   @override
@@ -157,12 +198,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       }
     });
 
+    _saveProgress();
+
     if (advanced) {
       _climb.forward(from: 0);
       _jumpToCurrent(animate: true);
     }
 
     if (!mounted) return;
+    final TrackSpec finished = level.trackSpec;
+    final int? nextLevel = nextTrackLevel(finished.track);
+    final bool finishedTrack =
+        advanced && level.number == finished.lastLevel && nextLevel != null;
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
@@ -170,7 +217,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           behavior: SnackBarBehavior.floating,
           backgroundColor: _darkGreen,
           content: Text(
-            'Level ${level.number} complete · +${level.xp} XP',
+            finishedTrack
+                ? '${finished.title} complete! '
+                      '${trackOfLevel(nextLevel).title} unlocked.'
+                : 'Level ${level.number} complete · +${level.xp} XP',
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
         ),
@@ -309,7 +359,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Unit ${level.unit} · ${level.unitTitle}',
+                  '${level.trackSpec.title} · lesson ${level.trackLevel} '
+                  'of ${level.trackSpec.levelCount}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Color(0xFFD6F1DE)),
@@ -345,6 +396,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             ),
           ),
           const SizedBox(height: 10),
+          _TrackStrip(completed: _completed),
+          const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
@@ -361,7 +414,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               label: Text(
                 _completed >= curriculum.length
                     ? 'Review level 100'
-                    : 'Continue · level ${level.number}',
+                    : 'Continue · ${level.trackSpec.title} '
+                          '${level.trackLevel}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -943,6 +997,121 @@ class _StickFigurePainter extends CustomPainter {
       oldDelegate.legSpread != legSpread ||
       oldDelegate.lean != lean ||
       oldDelegate.squash != squash;
+}
+
+/// The five tracks, with the active one highlighted and finished ones ticked.
+class _TrackStrip extends StatelessWidget {
+  const _TrackStrip({required this.completed});
+
+  final int completed;
+
+  @override
+  Widget build(BuildContext context) {
+    final TrackSpec current = trackOfLevel(
+      completed.clamp(0, curriculum.length - 1) + 1,
+    );
+    return SizedBox(
+      height: 74,
+      child: Row(
+        children: <Widget>[
+          for (var index = 0; index < tracks.length; index++)
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  right: index == tracks.length - 1 ? 0 : 6,
+                ),
+                child: _TrackChip(
+                  key: Key('track-${tracks[index].track.name}'),
+                  spec: tracks[index],
+                  active: tracks[index].track == current.track,
+                  done: completed >= tracks[index].lastLevel,
+                  cleared: (completed - tracks[index].firstLevel + 1).clamp(
+                    0,
+                    tracks[index].levelCount,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TrackChip extends StatelessWidget {
+  const _TrackChip({
+    super.key,
+    required this.spec,
+    required this.active,
+    required this.done,
+    required this.cleared,
+  });
+
+  final TrackSpec spec;
+  final bool active;
+  final bool done;
+  final int cleared;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
+      decoration: BoxDecoration(
+        color: active ? const Color(0xFFE7F2EA) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: active ? _green : Colors.black.withValues(alpha: 0.07),
+          width: active ? 2 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            height: 14,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                spec.title,
+                maxLines: 1,
+                style: TextStyle(
+                  color: active
+                      ? _darkGreen
+                      : done
+                      ? _green
+                      : Colors.black54,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+          ),
+          const Spacer(),
+          Text(
+            done ? 'Done' : '$cleared/${spec.levelCount}',
+            maxLines: 1,
+            style: TextStyle(
+              color: done ? _green : Colors.black45,
+              fontWeight: FontWeight.w700,
+              fontSize: 9.5,
+            ),
+          ),
+          const SizedBox(height: 3),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: done ? 1 : cleared / spec.levelCount,
+              minHeight: 4,
+              backgroundColor: _green.withValues(alpha: 0.10),
+              color: _green,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _HeaderPill extends StatelessWidget {

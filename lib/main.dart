@@ -32,6 +32,7 @@ class FlutterApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: _appGreen),
         scaffoldBackgroundColor: _appBackground,
+        fontFamily: 'NotoSansEthiopic',
         useMaterial3: true,
       ),
       home: HomePage(speech: speech),

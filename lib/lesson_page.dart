@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'confetti.dart';
 import 'curriculum.dart';
+import 'letter_trace.dart';
 import 'sound_effects.dart';
 import 'sound_toggle.dart';
 import 'speech_service.dart';
@@ -60,6 +61,9 @@ class _LevelLessonPageState extends State<LevelLessonPage>
   bool _speechMatched = false;
   String? _spokenWords;
   String? _speechError;
+  double _traceProgress = 0;
+
+  static const double _traceThreshold = 0.6;
   late final AnimationController _pulse;
   late final AnimationController _bars;
   late final AnimationController _celebrate;
@@ -81,6 +85,8 @@ class _LevelLessonPageState extends State<LevelLessonPage>
         return _writingController.text.trim().isNotEmpty;
       case LessonQuestionKind.speak:
         return _pronunciationReady;
+      case LessonQuestionKind.trace:
+        return _traceProgress >= _traceThreshold;
     }
   }
 
@@ -98,6 +104,8 @@ class _LevelLessonPageState extends State<LevelLessonPage>
         return _writingController.text.trim() == _question.answer;
       case LessonQuestionKind.speak:
         return _speechMatched;
+      case LessonQuestionKind.trace:
+        return _traceProgress >= _traceThreshold;
     }
   }
 
@@ -198,6 +206,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
     _speechMatched = false;
     _spokenWords = null;
     _speechError = null;
+    _traceProgress = 0;
   }
 
   void _reviewLevel() {
@@ -216,7 +225,11 @@ class _LevelLessonPageState extends State<LevelLessonPage>
   }
 
   /// Plays the real audio for [word] and keeps the button busy while it runs.
-  Future<void> _speakWord(CurriculumWord word) async {
+  Future<void> _speakWord(CurriculumWord word) =>
+      _playAudio(word.amharic, word.pronunciation);
+
+  /// Plays any Amharic text, using the recorded clip when one exists.
+  Future<void> _playAudio(String amharic, String phonetic) async {
     if (_isSpeaking) return;
     setState(() {
       _isSpeaking = true;
@@ -225,7 +238,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
     _bars.repeat();
     // Hold the animation for at least a moment even if playback fails.
     final results = await Future.wait<Object?>([
-      _speech.speak(amharic: word.amharic, phonetic: word.pronunciation),
+      _speech.speak(amharic: amharic, phonetic: phonetic),
       Future<void>.delayed(const Duration(milliseconds: 450)),
     ]);
     if (!mounted) return;
@@ -324,6 +337,18 @@ class _LevelLessonPageState extends State<LevelLessonPage>
         spoken.contains(answer) ||
         answer.contains(spoken)) {
       return true;
+    }
+    // A phrase is long, so one recogniser slip should not fail it: half of the
+    // words, or a close phonetic reading, is enough.
+    if (_question.word.isPhrase) {
+      final tokens = _question.answer
+          .split(RegExp(r'\s+'))
+          .map(_lettersOnly)
+          .where((String token) => token.isNotEmpty)
+          .toList();
+      final hits = tokens.where(spoken.contains).length;
+      if (hits >= math.max(2, (tokens.length / 2).ceil())) return true;
+      if (_similarity(spoken, phonetic) >= 0.45) return true;
     }
     if (_similarity(spoken, phonetic) >= 0.55) return true;
     return answer.length > 4 && _similarity(spoken, answer) >= 0.6;
@@ -440,9 +465,13 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'THE NEW WORD',
-                            style: TextStyle(
+                          Text(
+                            widget.level.letters.isNotEmpty
+                                ? 'THE NEW LETTER'
+                                : widget.level.track == LessonTrack.sentences
+                                ? 'THE NEW SENTENCE'
+                                : 'THE NEW WORD',
+                            style: const TextStyle(
                               color: Color(0xFFB9E6C9),
                               fontSize: 11,
                               letterSpacing: 1.2,
@@ -453,10 +482,17 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                           Text(
                             word.amharic,
                             key: const Key('lesson-word'),
-                            style: const TextStyle(
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
                               color: Colors.white,
-                              fontSize: 40,
+                              fontSize: widget.level.letters.isNotEmpty
+                                  ? 64
+                                  : word.isPhrase
+                                  ? 30
+                                  : 40,
                               fontWeight: FontWeight.w900,
+                              height: 1.1,
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -475,23 +511,24 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                             crossAxisAlignment: WrapCrossAlignment.center,
                             alignment: WrapAlignment.center,
                             children: <Widget>[
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  '/ ${word.pronunciation} /',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
+                              if (widget.level.letters.isEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    '/ ${word.pronunciation} /',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
-                              ),
                               TextButton.icon(
                                 key: const Key('lesson-learn-hear'),
                                 onPressed: () => _speakWord(word),
@@ -517,6 +554,14 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                               ),
                             ],
                           ),
+                          if (widget.level.letters.isNotEmpty) ...<Widget>[
+                            const SizedBox(height: 18),
+                            _LetterForms(
+                              letter: widget.level.letters.first,
+                              onTap: (String form, String sound) =>
+                                  _playAudio(form, sound),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -624,7 +669,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                   children: [
                     Row(
                       children: [
-                        _Pill(label: _kindLabel(_question.kind), color: _green),
+                        _Pill(label: _kindLabel(_question), color: _green),
                         const Spacer(),
                         Flexible(
                           child: Text(
@@ -723,6 +768,8 @@ class _LevelLessonPageState extends State<LevelLessonPage>
         return _buildWriting(context);
       case LessonQuestionKind.speak:
         return _buildSpeaking(context);
+      case LessonQuestionKind.trace:
+        return _buildTrace(context);
     }
   }
 
@@ -730,9 +777,12 @@ class _LevelLessonPageState extends State<LevelLessonPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Tap the words in the right order',
-          style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w700),
+        Text(
+          _question.tileHint ?? 'Tap the words in the right order',
+          style: const TextStyle(
+            color: Colors.black54,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -946,6 +996,8 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                 ? 'Heard “$_spokenWords”'
                 : _speechError != null
                 ? 'Tap the microphone to try again'
+                : _question.word.isPhrase
+                ? 'Tap the microphone and say the phrase'
                 : 'Tap the microphone and say the word',
             key: const Key('lesson-speech-status'),
             textAlign: TextAlign.center,
@@ -1077,6 +1129,77 @@ class _LevelLessonPageState extends State<LevelLessonPage>
     );
   }
 
+  Widget _buildTrace(BuildContext context) {
+    final String form = _question.traceForm ?? _question.answer;
+    final int percent = (_traceProgress * 100).round();
+    final bool passed = _traceProgress >= _traceThreshold;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Container(
+          key: const Key('lesson-trace-card'),
+          height: 300,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: Colors.black.withValues(alpha: 0.07)),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: _green.withValues(alpha: 0.10),
+                blurRadius: 22,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: LetterTrace(
+            key: ValueKey<String>('lesson-trace-$form'),
+            letter: form,
+            enabled: !_submitted,
+            onProgress: (double value) {
+              if (!mounted || _submitted) return;
+              setState(() => _traceProgress = value);
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: _traceProgress,
+                  minHeight: 10,
+                  backgroundColor: _green.withValues(alpha: 0.12),
+                  color: _green,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '$percent%',
+              key: const Key('lesson-trace-progress'),
+              style: TextStyle(
+                color: passed ? _green : Colors.black54,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _submitted
+              ? 'Traced.'
+              : passed
+              ? 'Looks covered — check it.'
+              : 'Fill the faint letter with your finger. 60% is enough.',
+          style: const TextStyle(color: Colors.black45, fontSize: 12),
+        ),
+      ],
+    );
+  }
+
   Widget _buildAction(BuildContext context) {
     final isSpeak = _question.kind == LessonQuestionKind.speak;
     return SizedBox(
@@ -1161,7 +1284,8 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                             0.12,
                             0.42,
                             Text(
-                              'Level ${widget.level.number} complete',
+                              '${widget.level.trackSpec.title} '
+                              '${widget.level.trackLevel} complete',
                               key: const Key('lesson-complete-title'),
                               textAlign: TextAlign.center,
                               style: const TextStyle(
@@ -1177,7 +1301,9 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                             0.18,
                             0.5,
                             Text(
-                              'You can now say ${widget.level.focus.english}.',
+                              widget.level.letters.isNotEmpty
+                                  ? 'You now know ${widget.level.focus.amharic}.'
+                                  : 'You can now say ${widget.level.focus.english}.',
                               textAlign: TextAlign.center,
                               style: const TextStyle(color: Colors.black54),
                             ),
@@ -1522,8 +1648,12 @@ class _LevelLessonPageState extends State<LevelLessonPage>
       elevation: 0,
       leading: leading,
       title: Text(
-        'Level ${widget.level.number} of 100',
-        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+        '${widget.level.trackSpec.title} '
+        '${widget.level.trackLevel}/${widget.level.trackLevelCount}',
+        key: const Key('lesson-track-title'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
       ),
       actions: <Widget>[
         _StatusPill(
@@ -1566,18 +1696,22 @@ class _LevelLessonPageState extends State<LevelLessonPage>
   }
 }
 
-String _kindLabel(LessonQuestionKind kind) {
-  switch (kind) {
+String _kindLabel(LessonQuestion question) {
+  switch (question.kind) {
     case LessonQuestionKind.recognize:
       return 'RECOGNIZE';
     case LessonQuestionKind.meaning:
       return 'MEANING';
     case LessonQuestionKind.build:
-      return 'WORD ORDER';
+      return (question.tileHint ?? '').contains('letters')
+          ? 'SPELLING'
+          : 'WORD ORDER';
     case LessonQuestionKind.write:
       return 'WRITING';
     case LessonQuestionKind.speak:
       return 'SPEAKING';
+    case LessonQuestionKind.trace:
+      return 'TRACING';
   }
 }
 
@@ -1920,6 +2054,77 @@ class _Stat extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The seven vowel orders of a letter, tappable to hear each one.
+class _LetterForms extends StatelessWidget {
+  const _LetterForms({required this.letter, required this.onTap});
+
+  final AmharicLetter letter;
+  final void Function(String form, String sound) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Text(
+          'THE SEVEN ORDERS',
+          style: TextStyle(
+            color: Color(0xFFB9E6C9),
+            fontSize: 11,
+            letterSpacing: 1.2,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (var index = 0; index < letter.forms.length; index++)
+              InkWell(
+                key: ValueKey<String>('learn-form-${letter.forms[index]}'),
+                onTap: () => onTap(letter.forms[index], letter.sounds[index]),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: 64,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.18),
+                    ),
+                  ),
+                  child: Column(
+                    children: <Widget>[
+                      Text(
+                        letter.forms[index],
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          height: 1.1,
+                        ),
+                      ),
+                      Text(
+                        letter.sounds[index],
+                        style: const TextStyle(
+                          color: Color(0xFFD6F1DE),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

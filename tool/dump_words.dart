@@ -14,6 +14,9 @@ void main() {
       level.focus,
       ...level.review,
       ...level.questions.map((question) => question.word),
+      for (final letter in level.letters)
+        for (var form = 0; form < letter.forms.length; form++)
+          letter.word(form),
     ];
     for (final word in all) {
       words[word.amharic] = <String, String>{

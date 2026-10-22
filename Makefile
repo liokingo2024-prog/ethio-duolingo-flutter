@@ -3,7 +3,7 @@ SHELL := /bin/sh
 FLUTTER := $(CURDIR)/tool/flutter
 DART := $(CURDIR)/tool/dart
 
-.PHONY: bootstrap deps format analyze test check run build-web docker-build docker-run
+.PHONY: bootstrap deps format analyze test check run build-web serve docker-build docker-run
 
 bootstrap:
 	@./tool/bootstrap_flutter.sh
@@ -28,6 +28,9 @@ run: deps
 build-web: deps
 	@$(FLUTTER) build web --release --pwa-strategy=none
 	@./tool/harden_web.sh
+
+serve:
+	@python3 tool/serve.py --port 8080 --directory build/web
 
 docker-build:
 	@docker build --tag flutter-app:local .

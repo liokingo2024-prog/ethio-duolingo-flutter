@@ -1,34 +1,53 @@
 # Ethio Amharic
 
-An English-interface app for learning Amharic. One fixed path, one hundred
-levels, from single greetings to full phrases — the learner never picks a lesson
-format, the path decides it.
+An English-interface app for learning Amharic. It is one fixed path of one
+hundred levels, grouped into five tracks that unlock in order — the learner never
+picks a lesson format, the path decides it. Finish the alphabet and tracing
+opens; finish tracing and the word track opens, and so on.
+
+## The five tracks
+
+| Levels | Track | What the learner does |
+| --- | --- | --- |
+| 1–20 | Alphabet | One consonant family per level (two for the last five), its seven vowel orders, and recognise/pick-the-sound drills |
+| 21–30 | Trace | Draws the glyph with a finger or mouse; the app measures how much of the letter's ink the stroke covers |
+| 31–55 | Words | Greetings, family, food, numbers, colours and daily vocabulary; spell with letter tiles, build phrases, speak |
+| 56–80 | Sentences | Build a whole sentence from shuffled word tiles, choose its meaning, say it |
+| 81–100 | Speaking | Produce real phrases, with a live transcript and a lenient match |
+
+Track definitions, letter families, sentences and question generation all live in
+`lib/curriculum.dart`. The path UI is `lib/home_page.dart`; the lesson is
+`lib/lesson_page.dart`; tracing is `lib/letter_trace.dart`.
 
 ## How a level works
 
-1. **Learn** — the new word, its English meaning, a pronunciation guide and a
-   short tip, plus the words being reviewed.
-2. **Round** — 5 to 8 questions that escalate with difficulty: recognise the
-   word, pick its meaning, review earlier words, build a phrase, type it, say it
-   aloud.
-3. **Summary** — XP, accuracy, and the next level unlocks.
+1. **Learn** — a letter with all seven orders (tap any form to hear it), or the
+   new word/sentence with its meaning, pronunciation guide and a short tip.
+2. **Round** — 4 to 6 questions: recognise, pick the meaning, spell with letter
+   tiles, build the sentence, trace the glyph, or say it aloud. Each track uses
+   the formats that fit it.
+3. **Summary** — XP, accuracy, and the next level unlocks. Finishing the last
+   level of a track announces the next track.
 
 A wrong answer is explained immediately and then asked again at the end of the
 round, so a level only passes when the queue is empty. Five hearts per level;
 running out sends the learner through a short review with refilled hearts.
 
-## Difficulty ladder
+### Tracing
 
-| Levels | Band | What the learner does |
-| --- | --- | --- |
-| 1–20 | Beginner | Tap-only questions, heavy explanation, one new word per level |
-| 21–40 | Elementary | Adds review questions from earlier words |
-| 41–60 | Intermediate | Phrase building with word tiles |
-| 61–80 | Advanced | Typing the Amharic word |
-| 81–100 | Expert | Longer rounds and phrase production, all formats mixed |
+The letter is drawn twice in the trace card: a light outline and a fill. A
+`TextPainter`-rendered mask of the same glyph supplies a few thousand ink sample
+points. Strokes are converted to a coarse grid; a point counts as covered when a
+stroke passes within a cell of it. At 60% the check button unlocks. If the mask
+cannot be built (a font that has not loaded yet), the exercise falls back to
+counting stroke length, so the learner is never stuck.
 
-Level definition and question generation live in `lib/curriculum.dart`; the path
-UI is `lib/home_page.dart`; the lesson is `lib/lesson_page.dart`.
+### Letters, not transliteration
+
+The app bundles Noto Sans Ethiopic (regular and bold) as its UI font, so every
+glyph — in the cards, the questions and the trace mask — is the real script on
+web and Android rather than a system fallback. Transliterations are plain ASCII
+(`le, lu, li, la, lay, l, lo`) so they render in every environment.
 
 ## The staircase
 
@@ -47,14 +66,14 @@ the next level.
 
 ## Voice
 
-The app uses the device voice rather than bundled recordings:
+Audio is real Amharic, with the device voice as a fallback:
 
-- **Speaking out.** Every course word ships with a recorded Amharic clip in
-  `assets/audio/` (one per spelling, 548 kB in total), played through
-  `just_audio` by the *Hear it* button on the learn card and on the speaking
-  question. The audio is the real Amharic pronunciation, works offline, and does
-  not depend on an installed voice. If a clip is ever missing, `flutter_tts`
-  falls back to the device voice, then to the pronunciation guide.
+- **Speaking out.** Every course word, letter form, sentence and phrase ships
+  with a recorded Amharic clip in `assets/audio/` (255 clips, about 1.9 MB),
+  played through `just_audio` by the *Hear it* button on the learn card and on
+  the speaking question. The audio works offline and does not depend on an
+  installed voice. If a clip is ever missing, `flutter_tts` falls back to the
+  device voice, then to the pronunciation guide.
 - **Regenerating the clips.** `python3 tool/fetch_audio.py` reads the word bank
   through `tool/dump_words.dart`, records one file per word, and rewrites
   `lib/word_audio.dart`.
@@ -106,8 +125,11 @@ For a browser build served locally:
 
 ```sh
 make build-web
-python3 -m http.server 8080 --directory build/web
+make serve        # http://localhost:8080
 ```
+
+`make serve` sends `Cache-Control: no-store`, so a reload always shows the
+current build instead of a cached `main.dart.js`.
 
 ## Test and checks
 
@@ -127,5 +149,7 @@ make docker-build
 make docker-run
 ```
 
-Progress is kept in memory for now: relaunching the app restarts the path at
-level 1.
+Progress is saved on the device: the web build writes to `localStorage` through
+`shared_preferences`, the Android build to `SharedPreferences`. Relaunching the
+app or refreshing the page resumes at the next uncleared level with the XP total
+intact. The saved keys are `completed_levels` and `total_xp`.
