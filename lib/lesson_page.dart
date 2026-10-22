@@ -58,6 +58,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
   String? _spokenWords;
   late final AnimationController _pulse;
   late final AnimationController _bars;
+  late final AnimationController _celebrate;
   double _soundLevel = 0.6;
 
   LessonQuestion get _question => _round[_index];
@@ -111,12 +112,17 @@ class _LevelLessonPageState extends State<LevelLessonPage>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     );
+    _celebrate = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    );
   }
 
   @override
   void dispose() {
     _pulse.dispose();
     _bars.dispose();
+    _celebrate.dispose();
     _speech.stopListening();
     if (_ownsSpeech) _speech.dispose();
     _writingController.dispose();
@@ -167,6 +173,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
       }
       _resetAnswer();
     });
+    if (_complete) _celebrate.forward(from: 0);
   }
 
   void _resetAnswer() {
@@ -1054,107 +1061,318 @@ class _LevelLessonPageState extends State<LevelLessonPage>
     final accuracy = _answered == 0 ? 0 : (_correct / _answered * 100).round();
     return Scaffold(
       backgroundColor: _background,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                children: [
-                  TweenAnimationBuilder<double>(
-                    tween: Tween<double>(begin: 0.6, end: 1),
-                    duration: const Duration(milliseconds: 520),
-                    curve: Curves.elasticOut,
-                    builder: (context, value, child) =>
-                        Transform.scale(scale: value, child: child),
-                    child: Container(
-                      key: const Key('lesson-complete-badge'),
-                      width: 108,
-                      height: 108,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: const LinearGradient(
-                          colors: <Color>[_gold, Color(0xFFF7D67A)],
-                        ),
-                        boxShadow: <BoxShadow>[
-                          BoxShadow(
-                            color: _gold.withValues(alpha: 0.4),
-                            blurRadius: 26,
-                            offset: const Offset(0, 10),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.emoji_events_rounded,
-                        size: 54,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Level ${widget.level.number} complete',
-                    key: const Key('lesson-complete-title'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: _ink,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'You can now say ${widget.level.focus.amharic} · '
-                    '${widget.level.focus.english}.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.black54),
-                  ),
-                  const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _Stat(
-                          icon: Icons.bolt_rounded,
-                          label: 'XP earned',
-                          value: '+${widget.level.xp}',
-                          color: _gold,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _Stat(
-                          icon: Icons.check_circle_outline_rounded,
-                          label: 'Accuracy',
-                          value: '$accuracy%',
-                          color: _green,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      key: const Key('lesson-back-button'),
-                      onPressed: () => Navigator.of(context).pop(true),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _green,
-                        minimumSize: const Size(double.infinity, 56),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                      ),
-                      icon: const Icon(Icons.arrow_forward_rounded),
-                      label: const Text(
-                        'Continue',
-                        style: TextStyle(fontWeight: FontWeight.w900),
-                      ),
-                    ),
-                  ),
-                ],
+      body: Stack(
+        children: <Widget>[
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: AnimatedBuilder(
+                  key: const Key('lesson-confetti'),
+                  animation: _celebrate,
+                  builder: (BuildContext context, Widget? child) {
+                    return CustomPaint(
+                      painter: _ConfettiPainter(progress: _celebrate.value),
+                      size: Size.infinite,
+                    );
+                  },
+                ),
               ),
             ),
+          ),
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: AnimatedBuilder(
+                    animation: _celebrate,
+                    builder: (BuildContext context, Widget? child) {
+                      final t = _celebrate.value;
+                      return Column(
+                        children: <Widget>[
+                          _buildCelebrationBadge(t),
+                          const SizedBox(height: 6),
+                          _reveal(
+                            t,
+                            0.12,
+                            0.42,
+                            Text(
+                              'Level ${widget.level.number} complete',
+                              key: const Key('lesson-complete-title'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: _ink,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          _reveal(
+                            t,
+                            0.18,
+                            0.5,
+                            Text(
+                              'You can now say ${widget.level.focus.english}.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.black54),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          _reveal(t, 0.24, 0.56, _completeWordChip()),
+                          const SizedBox(height: 22),
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: _reveal(
+                                  t,
+                                  0.32,
+                                  0.72,
+                                  _Stat(
+                                    icon: Icons.bolt_rounded,
+                                    label: 'XP earned',
+                                    value:
+                                        '+${(widget.level.xp * _tick(t, 0.32, 0.9)).round()}',
+                                    color: _gold,
+                                  ),
+                                  dx: -26,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _reveal(
+                                  t,
+                                  0.38,
+                                  0.78,
+                                  _Stat(
+                                    icon: Icons.check_circle_outline_rounded,
+                                    label: 'Accuracy',
+                                    value:
+                                        '${(accuracy * _tick(t, 0.38, 0.95)).round()}%',
+                                    color: _green,
+                                  ),
+                                  dx: 26,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 24),
+                          _reveal(
+                            t,
+                            0.46,
+                            0.82,
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                key: const Key('lesson-back-button'),
+                                onPressed: () =>
+                                    Navigator.of(context).pop(true),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: _green,
+                                  minimumSize: const Size(double.infinity, 56),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.arrow_forward_rounded),
+                                label: const Text(
+                                  'Continue',
+                                  style: TextStyle(fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 0 before [start], 1 after [end], eased in between.
+  double _tick(double t, double start, double end) {
+    if (end <= start) return t >= end ? 1 : 0;
+    return Curves.easeOutCubic.transform(
+      ((t - start) / (end - start)).clamp(0.0, 1.0),
+    );
+  }
+
+  /// Fades and slides [child] in between [start] and [end].
+  Widget _reveal(
+    double t,
+    double start,
+    double end,
+    Widget child, {
+    double dy = 18,
+    double dx = 0,
+  }) {
+    final eased = _tick(t, start, end);
+    return Opacity(
+      opacity: eased,
+      child: Transform.translate(
+        offset: Offset(dx * (1 - eased), dy * (1 - eased)),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _buildCelebrationBadge(double t) {
+    final pop = Curves.elasticOut.transform(_tick(t, 0, 0.5));
+    final wobble =
+        math.sin(t * math.pi * 8) * (1 - _tick(t, 0.35, 0.75)) * 0.10;
+    final shine = _tick(t, 0.28, 0.78);
+    return SizedBox(
+      width: 240,
+      height: 240,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          // Soft glow that blooms and fades.
+          Opacity(
+            opacity: 0.55 * (1 - _tick(t, 0.2, 1)),
+            child: Container(
+              width: 240,
+              height: 240,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: <Color>[
+                    _gold.withValues(alpha: 0.35),
+                    _gold.withValues(alpha: 0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          for (var ring = 0; ring < 2; ring++)
+            _badgeRing(t, 0.10 + ring * 0.16),
+          Transform.rotate(
+            angle: wobble,
+            child: Transform.scale(
+              scale: pop,
+              child: Container(
+                key: const Key('lesson-complete-badge'),
+                width: 116,
+                height: 116,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: <Color>[_gold, Color(0xFFF7D67A)],
+                  ),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: _gold.withValues(alpha: 0.45),
+                      blurRadius: 30,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: <Widget>[
+                    const Icon(
+                      Icons.emoji_events_rounded,
+                      size: 56,
+                      color: Colors.white,
+                    ),
+                    Positioned.fill(
+                      child: ClipOval(
+                        child: Stack(
+                          children: <Widget>[
+                            Positioned(
+                              left: -50 + 190 * shine,
+                              top: -20,
+                              child: Transform.rotate(
+                                angle: 0.45,
+                                child: Container(
+                                  width: 34,
+                                  height: 160,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: <Color>[
+                                        Colors.white.withValues(alpha: 0),
+                                        Colors.white.withValues(alpha: 0.65),
+                                        Colors.white.withValues(alpha: 0),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _badgeRing(double t, double start) {
+    final window = ((t - start) / 0.55).clamp(0.0, 1.0);
+    if (window <= 0 || window >= 1) return const SizedBox.shrink();
+    final size = 116 + 120 * window;
+    return Opacity(
+      opacity: (1 - window) * 0.45,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: _gold, width: 1 + 2 * (1 - window)),
+        ),
+      ),
+    );
+  }
+
+  Widget _completeWordChip() {
+    final word = widget.level.focus;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      elevation: 2,
+      shadowColor: _green.withValues(alpha: 0.25),
+      child: InkWell(
+        key: const Key('lesson-complete-word'),
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => _speakWord(word),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                word.amharic,
+                style: const TextStyle(
+                  color: _darkGreen,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (_isSpeaking)
+                _Equalizer(
+                  key: const Key('lesson-complete-bars'),
+                  animation: _bars,
+                  color: _green,
+                  height: 20,
+                  bars: 4,
+                )
+              else
+                const Icon(Icons.volume_up_rounded, color: _green),
+            ],
           ),
         ),
       ),
@@ -1682,4 +1900,58 @@ class _Equalizer extends StatelessWidget {
       },
     );
   }
+}
+
+/// Falling confetti for the level summary. The particles are deterministic so
+/// the burst looks the same every time and needs no image assets.
+class _ConfettiPainter extends CustomPainter {
+  _ConfettiPainter({required this.progress});
+
+  final double progress;
+
+  static const List<Color> _colors = <Color>[
+    _green,
+    _gold,
+    Color(0xFF3FB27F),
+    Color(0xFFF7D67A),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0) return;
+    final random = math.Random(2026);
+    for (var i = 0; i < 54; i++) {
+      final x = random.nextDouble();
+      final delay = random.nextDouble() * 0.35;
+      final speed = 0.65 + random.nextDouble() * 0.55;
+      final spin = (random.nextDouble() - 0.5) * 12;
+      final rotation = random.nextDouble() * math.pi;
+      final width = 4.0 + random.nextDouble() * 5;
+      final height = 7.0 + random.nextDouble() * 9;
+      final color = _colors[random.nextInt(_colors.length)];
+
+      final window = ((progress - delay) * speed).clamp(0.0, 1.0);
+      if (window <= 0 || window >= 1) continue;
+      final fade = window > 0.8 ? 1 - (window - 0.8) / 0.2 : 1.0;
+
+      final dx = x * size.width + math.sin(window * math.pi * 2 + i) * 22;
+      final dy = -30 + window * (size.height + 80);
+
+      canvas.save();
+      canvas.translate(dx, dy);
+      canvas.rotate(rotation + spin * window);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset.zero, width: width, height: height),
+          const Radius.circular(1.5),
+        ),
+        Paint()..color = color.withValues(alpha: fade),
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ConfettiPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }

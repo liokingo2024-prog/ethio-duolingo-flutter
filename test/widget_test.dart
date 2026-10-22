@@ -492,6 +492,48 @@ void main() {
     expect(find.byKey(const Key('lesson-playing-bars')), findsNothing);
     expect(find.byKey(const Key('lesson-hear-button')), findsOneWidget);
   });
+
+  testWidgets('the completion screen celebrates with motion', (
+    WidgetTester tester,
+  ) async {
+    final level = curriculum.first;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LevelLessonPage(level: level, speech: speech),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('lesson-start-button')));
+    await tester.pumpAndSettle();
+
+    for (final question in level.questions.take(level.questions.length - 1)) {
+      await _answer(tester, question);
+    }
+    await _answer(tester, level.questions.last, settle: false);
+
+    expect(find.byKey(const Key('lesson-complete-title')), findsOneWidget);
+    expect(find.byKey(const Key('lesson-confetti')), findsOneWidget);
+    expect(find.byKey(const Key('lesson-complete-badge')), findsOneWidget);
+    expect(find.byKey(const Key('lesson-complete-word')), findsOneWidget);
+
+    // The XP number is still counting up before the sequence finishes.
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('+${level.xp}'), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('+${level.xp}'), findsOneWidget);
+    expect(find.text('Level 1 complete'), findsOneWidget);
+
+    final chip = find.byKey(const Key('lesson-complete-word'));
+    await tester.ensureVisible(chip);
+    await tester.pump();
+    await tester.tap(chip);
+    await tester.pump();
+
+    expect(speech.spoken, level.focus.amharic);
+    expect(find.byKey(const Key('lesson-complete-bars')), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.byKey(const Key('lesson-complete-bars')), findsNothing);
+  });
 }
 
 double? _climberTop(WidgetTester tester) {
@@ -519,7 +561,11 @@ Future<void> _tapAndSettle(WidgetTester tester, Key key) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _answer(WidgetTester tester, LessonQuestion question) async {
+Future<void> _answer(
+  WidgetTester tester,
+  LessonQuestion question, {
+  bool settle = true,
+}) async {
   switch (question.kind) {
     case LessonQuestionKind.recognize:
     case LessonQuestionKind.meaning:
@@ -546,5 +592,16 @@ Future<void> _answer(WidgetTester tester, LessonQuestion question) async {
   }
 
   await _tapAndSettle(tester, const ValueKey<String>('lesson-check-button'));
-  await _tapAndSettle(tester, const ValueKey<String>('lesson-continue-button'));
+  if (settle) {
+    await _tapAndSettle(
+      tester,
+      const ValueKey<String>('lesson-continue-button'),
+    );
+  } else {
+    final button = find.byKey(const ValueKey<String>('lesson-continue-button'));
+    await tester.ensureVisible(button);
+    await tester.pump();
+    await tester.tap(button);
+    await tester.pump();
+  }
 }
