@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_app/confetti.dart';
 import 'package:flutter_app/curriculum.dart';
 import 'package:flutter_app/lesson_page.dart';
 import 'package:flutter_app/main.dart';
@@ -122,6 +123,29 @@ void main() {
           }
         }
       }
+    });
+  });
+
+  group('confetti', () {
+    test('has fully left the screen when the celebration ends', () {
+      const size = Size(400, 800);
+      final pieces = confettiPieces(1, size);
+      expect(pieces, isNotEmpty);
+      for (final piece in pieces) {
+        expect(piece.opacity, 0);
+        expect(piece.center.dy, greaterThanOrEqualTo(size.height));
+      }
+    });
+
+    test('is on screen in the middle of the fall', () {
+      const size = Size(400, 800);
+      final visible = confettiPieces(0.5, size).where(
+        (piece) =>
+            piece.visible &&
+            piece.center.dy > 0 &&
+            piece.center.dy < size.height,
+      );
+      expect(visible.length, greaterThan(8));
     });
   });
 

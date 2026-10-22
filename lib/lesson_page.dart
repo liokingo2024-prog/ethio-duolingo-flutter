@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'confetti.dart';
 import 'curriculum.dart';
 import 'speech_service.dart';
 
@@ -1071,7 +1072,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                   animation: _celebrate,
                   builder: (BuildContext context, Widget? child) {
                     return CustomPaint(
-                      painter: _ConfettiPainter(progress: _celebrate.value),
+                      painter: ConfettiPainter(progress: _celebrate.value),
                       size: Size.infinite,
                     );
                   },
@@ -1900,58 +1901,4 @@ class _Equalizer extends StatelessWidget {
       },
     );
   }
-}
-
-/// Falling confetti for the level summary. The particles are deterministic so
-/// the burst looks the same every time and needs no image assets.
-class _ConfettiPainter extends CustomPainter {
-  _ConfettiPainter({required this.progress});
-
-  final double progress;
-
-  static const List<Color> _colors = <Color>[
-    _green,
-    _gold,
-    Color(0xFF3FB27F),
-    Color(0xFFF7D67A),
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (progress <= 0) return;
-    final random = math.Random(2026);
-    for (var i = 0; i < 54; i++) {
-      final x = random.nextDouble();
-      final delay = random.nextDouble() * 0.35;
-      final speed = 0.65 + random.nextDouble() * 0.55;
-      final spin = (random.nextDouble() - 0.5) * 12;
-      final rotation = random.nextDouble() * math.pi;
-      final width = 4.0 + random.nextDouble() * 5;
-      final height = 7.0 + random.nextDouble() * 9;
-      final color = _colors[random.nextInt(_colors.length)];
-
-      final window = ((progress - delay) * speed).clamp(0.0, 1.0);
-      if (window <= 0 || window >= 1) continue;
-      final fade = window > 0.8 ? 1 - (window - 0.8) / 0.2 : 1.0;
-
-      final dx = x * size.width + math.sin(window * math.pi * 2 + i) * 22;
-      final dy = -30 + window * (size.height + 80);
-
-      canvas.save();
-      canvas.translate(dx, dy);
-      canvas.rotate(rotation + spin * window);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset.zero, width: width, height: height),
-          const Radius.circular(1.5),
-        ),
-        Paint()..color = color.withValues(alpha: fade),
-      );
-      canvas.restore();
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ConfettiPainter oldDelegate) =>
-      oldDelegate.progress != progress;
 }
