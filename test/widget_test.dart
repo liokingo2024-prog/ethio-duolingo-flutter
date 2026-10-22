@@ -558,6 +558,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
     expect(find.byKey(const Key('lesson-complete-bars')), findsNothing);
   });
+
+  testWidgets('wide screens keep the app at phone width', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(FlutterApp(speech: speech));
+    await tester.pump();
+
+    final scaffold = tester.getRect(find.byType(Scaffold).first);
+    expect(scaffold.width, 520);
+    expect(scaffold.center.dx, closeTo(700, 1));
+    expect(find.byKey(const Key('continue-lesson-button')), findsOneWidget);
+  });
 }
 
 double? _climberTop(WidgetTester tester) {
