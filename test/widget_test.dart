@@ -5,6 +5,7 @@ import 'package:flutter_app/confetti.dart';
 import 'package:flutter_app/curriculum.dart';
 import 'package:flutter_app/lesson_page.dart';
 import 'package:flutter_app/main.dart';
+import 'package:flutter_app/sound_effects.dart';
 import 'package:flutter_app/speech_service.dart';
 import 'package:flutter_app/word_audio.dart';
 
@@ -71,10 +72,34 @@ class FakeSpeechService implements SpeechService {
   void dispose() {}
 }
 
+/// Records effects instead of opening an audio engine.
+class FakeSoundEffects implements SoundEffects {
+  final List<GameSound> played = <GameSound>[];
+
+  @override
+  final ValueNotifier<bool> enabled = ValueNotifier<bool>(true);
+
+  @override
+  Future<void> preload() async {}
+
+  @override
+  Future<void> play(GameSound sound) async {
+    if (enabled.value) played.add(sound);
+  }
+
+  @override
+  void dispose() {}
+}
+
 late FakeSpeechService speech;
+late FakeSoundEffects sounds;
 
 void main() {
-  setUp(() => speech = FakeSpeechService());
+  setUp(() {
+    speech = FakeSpeechService();
+    sounds = FakeSoundEffects();
+    soundEffects = sounds;
+  });
 
   group('curriculum', () {
     test('is a single path of 100 levels with rising difficulty', () {
@@ -208,12 +233,16 @@ void main() {
 
     expect(find.byKey(const Key('lesson-complete-title')), findsOneWidget);
     expect(find.text('Level 1 complete'), findsOneWidget);
+    expect(sounds.played, contains(GameSound.correct));
+    expect(sounds.played, contains(GameSound.complete));
 
     await tester.tap(find.byKey(const Key('lesson-back-button')));
     await _settleNavigation(tester);
+    await tester.pump(const Duration(milliseconds: 900));
 
     expect(find.text('Level 2 of 100'), findsOneWidget);
     expect(find.text('1 level cleared · 99 to go'), findsOneWidget);
+    expect(sounds.played, contains(GameSound.step));
   });
 
   testWidgets('a wrong answer is asked again before the level passes', (
@@ -235,6 +264,7 @@ void main() {
     await _tapAndSettle(tester, const ValueKey<String>('lesson-check-button'));
     expect(find.text('Not quite'), findsOneWidget);
     expect(find.text('Correct!'), findsNothing);
+    expect(sounds.played, contains(GameSound.wrong));
     await _tapAndSettle(
       tester,
       const ValueKey<String>('lesson-continue-button'),
@@ -628,6 +658,38 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 900));
     expect(find.byKey(const Key('lesson-complete-bars')), findsNothing);
+  });
+
+  testWidgets('the sound toggle mutes effects', (WidgetTester tester) async {
+    Finder iconIn(Key key, IconData icon) =>
+        find.descendant(of: find.byKey(key), matching: find.byIcon(icon));
+
+    await tester.pumpWidget(FlutterApp(speech: speech));
+    await tester.pump();
+    expect(
+      iconIn(const Key('home-sound-toggle'), Icons.volume_up_rounded),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('home-sound-toggle')));
+    await tester.pump();
+    expect(sounds.enabled.value, isFalse);
+    expect(
+      iconIn(const Key('home-sound-toggle'), Icons.volume_off_rounded),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('continue-lesson-button')));
+    await _settleNavigation(tester);
+    expect(find.byKey(const Key('lesson-start-button')), findsOneWidget);
+    expect(sounds.played, isNot(contains(GameSound.tap)));
+
+    await tester.tap(find.byKey(const Key('lesson-sound-toggle')));
+    await tester.pump();
+    expect(
+      iconIn(const Key('lesson-sound-toggle'), Icons.volume_up_rounded),
+      findsOneWidget,
+    );
   });
 
   testWidgets('wide screens keep the app at phone width', (

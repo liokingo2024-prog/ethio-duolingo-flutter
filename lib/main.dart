@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'home_page.dart';
+import 'sound_effects.dart';
 import 'speech_service.dart';
 
 const _appGreen = Color(0xFF16834B);
@@ -11,6 +12,9 @@ const _appBackground = Color(0xFFF6F8F4);
 const double _maxAppWidth = 520;
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Warm the effects so the first tap is instant; failures stay silent.
+  soundEffects.preload();
   runApp(const FlutterApp());
 }
 

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'curriculum.dart';
 import 'lesson_page.dart';
+import 'sound_effects.dart';
+import 'sound_toggle.dart';
 import 'speech_service.dart';
 
 const _green = Color(0xFF16834B);
@@ -43,6 +45,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   int _xp = 0;
   int _fromStep = 0;
   int _toStep = 0;
+  bool _landed = false;
 
   LevelSpec get _currentLevel => curriculum[_completed.clamp(0, 99)];
 
@@ -56,7 +59,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _climb = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
-    );
+    )..addListener(_onClimbTick);
     _scroll = ScrollController();
     _ownsSpeech = widget.speech == null;
     _speech = widget.speech ?? DeviceSpeechService();
@@ -67,7 +70,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   void dispose() {
     if (_ownsSpeech) _speech.dispose();
     _idle.dispose();
-    _climb.dispose();
+    _climb
+      ..removeListener(_onClimbTick)
+      ..dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -102,7 +107,20 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   double get _contentHeight => curriculum.length * _stepHeight + 220;
 
+  /// A soft footstep as the climber lands on the next stair.
+  void _onClimbTick() {
+    if (_climb.value >= 0.86) {
+      if (!_landed) {
+        _landed = true;
+        soundEffects.play(GameSound.step);
+      }
+    } else if (_climb.value < 0.2) {
+      _landed = false;
+    }
+  }
+
   Future<void> _openLevel(LevelSpec level) async {
+    soundEffects.play(GameSound.tap);
     final passed = await Navigator.of(context).push<bool>(
       PageRouteBuilder<bool>(
         transitionDuration: const Duration(milliseconds: 320),
@@ -161,6 +179,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   void _tapNode(LevelSpec level) {
     if (level.number > _completed + 1) {
+      soundEffects.play(GameSound.tap);
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
         ..showSnackBar(
@@ -225,6 +244,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 value: '$_xp',
                 color: _green,
               ),
+              const SizedBox(width: 2),
+              const SoundToggle(key: Key('home-sound-toggle'), color: _ink),
             ],
           ),
           const SizedBox(height: 14),

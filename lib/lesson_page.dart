@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import 'confetti.dart';
 import 'curriculum.dart';
+import 'sound_effects.dart';
+import 'sound_toggle.dart';
 import 'speech_service.dart';
 
 const _green = Color(0xFF16834B);
@@ -138,6 +140,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
       setState(() => _isListening = false);
     }
     final correct = _isCorrect;
+    soundEffects.play(correct ? GameSound.correct : GameSound.wrong);
     setState(() {
       _submitted = true;
       _wasCorrect = correct;
@@ -148,6 +151,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
 
   void _continue() {
     if (!_submitted) return;
+    soundEffects.play(GameSound.tap);
 
     if (!_wasCorrect) {
       // Wrong answers are explained, then asked again at the end of the round.
@@ -175,7 +179,10 @@ class _LevelLessonPageState extends State<LevelLessonPage>
       }
       _resetAnswer();
     });
-    if (_complete) _celebrate.forward(from: 0);
+    if (_complete) {
+      _celebrate.forward(from: 0);
+      soundEffects.play(GameSound.complete);
+    }
   }
 
   void _resetAnswer() {
@@ -272,8 +279,10 @@ class _LevelLessonPageState extends State<LevelLessonPage>
       },
       onDone: () {
         if (!mounted) return;
+        final wasListening = _isListening;
         _pulse.stop();
         if (!_isSpeaking) _bars.stop();
+        if (wasListening) soundEffects.play(GameSound.listenStop);
         final words = _spokenWords;
         setState(() {
           _isListening = false;
@@ -288,6 +297,9 @@ class _LevelLessonPageState extends State<LevelLessonPage>
       },
     );
     if (!mounted) return;
+    if (started && _isListening) {
+      soundEffects.play(GameSound.listenStart);
+    }
     if (!started) {
       _pulse.stop();
       if (!_isSpeaking) _bars.stop();
@@ -545,7 +557,10 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                       width: double.infinity,
                       child: FilledButton.icon(
                         key: const Key('lesson-start-button'),
-                        onPressed: () => setState(() => _showLearn = false),
+                        onPressed: () {
+                          soundEffects.play(GameSound.tap);
+                          setState(() => _showLearn = false);
+                        },
                         style: FilledButton.styleFrom(
                           backgroundColor: _green,
                           minimumSize: const Size(double.infinity, 58),
@@ -694,7 +709,10 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                 selected: _selectedOption == index,
                 submitted: _submitted,
                 correct: option == _question.answer,
-                onPressed: () => setState(() => _selectedOption = index),
+                onPressed: () {
+                  soundEffects.play(GameSound.tap);
+                  setState(() => _selectedOption = index);
+                },
               ),
             );
           }),
@@ -729,7 +747,9 @@ class _LevelLessonPageState extends State<LevelLessonPage>
               onTap: _submitted
                   ? null
                   : () {
-                      if (!used) setState(() => _placedTiles.add(tile));
+                      if (used) return;
+                      soundEffects.play(GameSound.tap);
+                      setState(() => _placedTiles.add(tile));
                     },
             );
           }).toList(),
@@ -766,7 +786,10 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                           filled: true,
                           onTap: _submitted
                               ? null
-                              : () => setState(() => _placedTiles.remove(tile)),
+                              : () {
+                                  soundEffects.play(GameSound.tap);
+                                  setState(() => _placedTiles.remove(tile));
+                                },
                         ),
                       )
                       .toList(),
@@ -784,7 +807,10 @@ class _LevelLessonPageState extends State<LevelLessonPage>
               key: const Key('lesson-clear-tiles'),
               onPressed: _placedTiles.isEmpty || _submitted
                   ? null
-                  : () => setState(_placedTiles.clear),
+                  : () {
+                      soundEffects.play(GameSound.tap);
+                      setState(_placedTiles.clear);
+                    },
               child: const Text('Clear'),
             ),
           ],
@@ -1203,8 +1229,10 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                               width: double.infinity,
                               child: FilledButton.icon(
                                 key: const Key('lesson-back-button'),
-                                onPressed: () =>
-                                    Navigator.of(context).pop(true),
+                                onPressed: () {
+                                  soundEffects.play(GameSound.tap);
+                                  Navigator.of(context).pop(true);
+                                },
                                 style: FilledButton.styleFrom(
                                   backgroundColor: _green,
                                   minimumSize: const Size(double.infinity, 56),
@@ -1510,7 +1538,9 @@ class _LevelLessonPageState extends State<LevelLessonPage>
           value: '${widget.level.xp} XP',
           color: _gold,
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 2),
+        const SoundToggle(key: Key('lesson-sound-toggle'), color: _ink),
+        const SizedBox(width: 8),
       ],
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(10),
