@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:just_audio/just_audio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'word_audio.dart';
@@ -20,13 +23,15 @@ abstract class SpeechService {
   /// Starts a listening session.
   ///
   /// [onWords] may fire several times with partial transcripts. [onLevel] fires
-  /// with the microphone loudness between 0 and 1. [onDone] fires once when the
-  /// session ends, with or without a transcript. Returns false when the
+  /// with the microphone loudness between 0 and 1. [onError] reports why a
+  /// session failed, in words the learner can act on. [onDone] fires once when
+  /// the session ends, with or without a transcript. Returns false when the
   /// microphone is unavailable or permission was refused.
   Future<bool> listen({
     required ValueChanged<String> onWords,
     required VoidCallback onDone,
     ValueChanged<double>? onLevel,
+    ValueChanged<String>? onError,
   });
 
   Future<void> stopListening();
@@ -47,6 +52,8 @@ class DeviceSpeechService implements SpeechService {
   bool _finished = false;
   bool _sessionActive = false;
   bool _disposed = false;
+  VoidCallback? _onDone;
+  ValueChanged<String>? _onError;
 
   Future<void> _configureTts() async {
     if (_ttsConfigured) return;
@@ -117,38 +124,57 @@ class DeviceSpeechService implements SpeechService {
     required ValueChanged<String> onWords,
     required VoidCallback onDone,
     ValueChanged<double>? onLevel,
+    ValueChanged<String>? onError,
   }) async {
     if (_disposed || _canListen == false) return false;
+
+    _onDone = onDone;
+    _onError = onError;
 
     if (_canListen == null) {
       try {
         _canListen = await _stt.initialize(
-          onError: (Object error) => _finish(onDone),
+          onError: (Object error) {
+            _emitError(_describeError(error));
+            _finish();
+          },
           onStatus: (String status) {
             if (status == SpeechToText.doneStatus ||
                 status == SpeechToText.notListeningStatus) {
-              _finish(onDone);
+              _finish();
             }
           },
         );
       } catch (_) {
         _canListen = false;
       }
-      if (_canListen != true) return false;
+      if (_canListen != true) {
+        _emitError(
+          'This browser has no speech recognition. Use Chrome or the Android app.',
+        );
+        return false;
+      }
     }
 
     _finished = false;
     _sessionActive = false;
 
-    // Use an Amharic recognizer when the device has one; otherwise the default
-    // locale still gives us a usable transcript of the attempt.
-    var locale = 'en_US';
+    // Use an Amharic recognizer when the device really has one. Otherwise ask
+    // for a locale the recogniser supports: an unsupported tag makes the Web
+    // Speech API fail with language-not-supported and never hear anything.
+    var locale = kIsWeb ? 'en-US' : 'en_US';
     try {
       final locales = await _stt.locales();
-      final amharic = locales
-          .where((locale) => locale.localeId.toLowerCase().startsWith('am'))
-          .toList();
-      if (amharic.isNotEmpty) locale = amharic.first.localeId;
+      for (final dynamic item in locales) {
+        // The web implementation returns strings where the interface promises
+        // LocaleName, so accept both shapes.
+        final String id = item is String ? item : '${item.localeId}';
+        final tag = id.split(':').first;
+        if (tag.replaceAll('_', '-').toLowerCase().startsWith('am')) {
+          locale = kIsWeb ? tag.replaceAll('_', '-') : tag;
+          break;
+        }
+      }
     } catch (_) {
       // Locale discovery is best effort.
     }
@@ -173,16 +199,51 @@ class DeviceSpeechService implements SpeechService {
         ),
       );
       return true;
-    } catch (_) {
+    } catch (error) {
+      _emitError(_describeError(error));
       return false;
     }
   }
 
-  void _finish(VoidCallback onDone) {
+  void _emitError(String message) => _onError?.call(message);
+
+  /// The plugins report either a [SpeechRecognitionError] or a JSON string.
+  String _describeError(Object error) {
+    var code = error.toString();
+    if (error is SpeechRecognitionError) {
+      code = error.errorMsg;
+    } else {
+      try {
+        final decoded = jsonDecode(code);
+        if (decoded is Map && decoded['errorMsg'] is String) {
+          code = decoded['errorMsg'] as String;
+        }
+      } catch (_) {
+        // Keep the raw text.
+      }
+    }
+    switch (code) {
+      case 'not-allowed':
+      case 'service-not-allowed':
+        return 'Microphone access is blocked. Allow the microphone for this page and try again.';
+      case 'no-speech':
+        return 'I did not hear anything. Tap the microphone and speak up.';
+      case 'network':
+        return 'The browser could not reach its speech service. Check the connection.';
+      case 'audio-capture':
+        return 'No microphone was found on this device.';
+      case 'language-not-supported':
+        return 'The recogniser does not support this language.';
+      default:
+        return 'Speech recognition stopped ($code). Tap and try again.';
+    }
+  }
+
+  void _finish() {
     if (_finished || !_sessionActive) return;
     _finished = true;
     _sessionActive = false;
-    onDone();
+    _onDone?.call();
   }
 
   @override

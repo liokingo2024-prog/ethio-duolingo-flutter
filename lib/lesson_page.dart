@@ -57,6 +57,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
   bool _speechSkipped = false;
   bool _speechMatched = false;
   String? _spokenWords;
+  String? _speechError;
   late final AnimationController _pulse;
   late final AnimationController _bars;
   late final AnimationController _celebrate;
@@ -189,6 +190,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
     _speechSkipped = false;
     _speechMatched = false;
     _spokenWords = null;
+    _speechError = null;
   }
 
   void _reviewLevel() {
@@ -236,6 +238,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
     setState(() {
       _isListening = true;
       _spokenWords = null;
+      _speechError = null;
       _speechSkipped = false;
       _pronunciationReady = false;
       _speechMatched = false;
@@ -244,7 +247,17 @@ class _LevelLessonPageState extends State<LevelLessonPage>
     _pulse.repeat();
     _bars.repeat();
     final started = await _speech.listen(
-      onLevel: (level) => _soundLevel = level,
+      onLevel: (level) {
+        if (!mounted || !_isListening) return;
+        setState(() => _soundLevel = level);
+      },
+      onError: (message) {
+        if (!mounted) return;
+        setState(() {
+          _speechError = message;
+          _isListening = false;
+        });
+      },
       onWords: (words) {
         if (!mounted || words.trim().isEmpty) return;
         // A recogniser may report a final transcript after the session status
@@ -254,6 +267,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
           _spokenWords = words;
           _pronunciationReady = true;
           _speechMatched = matched;
+          _speechError = null;
         });
       },
       onDone: () {
@@ -266,6 +280,9 @@ class _LevelLessonPageState extends State<LevelLessonPage>
           if (words != null && words.trim().isNotEmpty) {
             _pronunciationReady = true;
             _speechMatched = _matchesSpeech(words);
+          } else {
+            _speechError ??=
+                'I did not catch that. Tap the microphone and speak up.';
           }
         });
       },
@@ -276,7 +293,10 @@ class _LevelLessonPageState extends State<LevelLessonPage>
       if (!_isSpeaking) _bars.stop();
       setState(() {
         _isListening = false;
-        _speechSupported = false;
+        // A blocked or missing microphone can be fixed by the learner, so keep
+        // the button rather than replacing it with a dead end.
+        _speechSupported = _speechError == null;
+        _speechError ??= 'The microphone is not available here.';
       });
     }
   }
@@ -325,6 +345,7 @@ class _LevelLessonPageState extends State<LevelLessonPage>
   void _skipSpeaking() {
     setState(() {
       _speechSkipped = true;
+      _speechError = null;
       _pronunciationReady = true;
       _speechMatched = true;
     });
@@ -895,9 +916,11 @@ class _LevelLessonPageState extends State<LevelLessonPage>
                 ? 'Listening… say it now'
                 : _speechSkipped
                 ? 'Skipped — that counts.'
-                : _spokenWords == null
-                ? 'Tap the microphone and say the word'
-                : 'Heard “$_spokenWords”',
+                : _spokenWords != null
+                ? 'Heard “$_spokenWords”'
+                : _speechError != null
+                ? 'Tap the microphone to try again'
+                : 'Tap the microphone and say the word',
             key: const Key('lesson-speech-status'),
             textAlign: TextAlign.center,
             style: TextStyle(
@@ -905,6 +928,19 @@ class _LevelLessonPageState extends State<LevelLessonPage>
               fontWeight: FontWeight.w700,
             ),
           ),
+          if (_speechError != null && !_isListening) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              _speechError!,
+              key: const Key('lesson-speech-error'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.redAccent,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+          ],
           if (!_isListening && _spokenWords != null) ...<Widget>[
             const SizedBox(height: 4),
             Text(

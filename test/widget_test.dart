@@ -12,6 +12,7 @@ import 'package:flutter_app/word_audio.dart';
 class FakeSpeechService implements SpeechService {
   String? transcript;
   String? spoken;
+  String? errorToSend;
   bool available = true;
   bool manual = false;
   int listens = 0;
@@ -32,10 +33,20 @@ class FakeSpeechService implements SpeechService {
     required ValueChanged<String> onWords,
     required VoidCallback onDone,
     ValueChanged<double>? onLevel,
+    ValueChanged<String>? onError,
   }) async {
-    if (!available) return false;
+    if (!available) {
+      onError?.call('This browser has no speech recognition.');
+      return false;
+    }
     listens += 1;
     onLevel?.call(0.78);
+    final error = errorToSend;
+    if (error != null) {
+      onError?.call(error);
+      onDone();
+      return true;
+    }
     if (manual) {
       _onWords = onWords;
       _onDone = onDone;
@@ -446,6 +457,66 @@ void main() {
     await tester.pump();
     await _tapAndSettle(tester, const ValueKey<String>('lesson-check-button'));
     expect(find.text('Correct!'), findsOneWidget);
+  });
+
+  testWidgets('a blocked microphone explains what to do', (
+    WidgetTester tester,
+  ) async {
+    speech.errorToSend = 'Microphone access is blocked. Allow the microphone for this page and try again.';
+    final level = curriculum.first;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LevelLessonPage(level: level, speech: speech),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('lesson-start-button')));
+    await tester.pumpAndSettle();
+    for (final question in level.questions) {
+      if (question.kind == LessonQuestionKind.speak) break;
+      await _answer(tester, question);
+    }
+
+    await tester.tap(find.byKey(const Key('lesson-mic-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.byKey(const Key('lesson-speech-error')), findsOneWidget);
+    expect(find.textContaining('Microphone access is blocked'), findsOneWidget);
+    // The learner can grant permission and tap again.
+    expect(find.byKey(const Key('lesson-mic-button')), findsOneWidget);
+    expect(find.byKey(const Key('lesson-speech-unavailable')), findsNothing);
+  });
+
+  testWidgets('silence is explained and the next attempt clears it', (
+    WidgetTester tester,
+  ) async {
+    final level = curriculum.first;
+    final speakQuestion = level.questions.firstWhere(
+      (question) => question.kind == LessonQuestionKind.speak,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LevelLessonPage(level: level, speech: speech),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('lesson-start-button')));
+    await tester.pumpAndSettle();
+    for (final question in level.questions) {
+      if (question.kind == LessonQuestionKind.speak) break;
+      await _answer(tester, question);
+    }
+
+    await tester.tap(find.byKey(const Key('lesson-mic-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.textContaining('I did not catch that'), findsOneWidget);
+
+    speech.transcript = speakQuestion.word.pronunciation;
+    await tester.tap(find.byKey(const Key('lesson-mic-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const Key('lesson-speech-error')), findsNothing);
+    expect(find.textContaining('Heard'), findsOneWidget);
   });
 
   testWidgets('the microphone pulses and shows the sound while listening', (
