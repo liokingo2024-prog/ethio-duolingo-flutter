@@ -455,24 +455,27 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   key: ValueKey<String>(
                     'climber-action-${climbing ? 'climb' : pose.action.name}',
                   ),
-                  child: CustomPaint(
-                    key: const Key('home-climber'),
-                    painter: _StickFigurePainter(
-                      phase: climbing
-                          ? travel *
-                                math.max(_toStep - _fromStep, 1) *
-                                math.pi *
-                                4
-                          : _idle.value * math.pi * 2 * 12,
-                      stride: climbing ? 1 : 0,
-                      hop: climbing ? 0 : pose.hop,
-                      squat: climbing ? 0 : pose.squat,
-                      armLift: climbing ? 0 : pose.armLift,
-                      armOut: climbing ? 0 : pose.armOut,
-                      wave: climbing ? 0 : pose.wave,
-                      legSpread: climbing ? 0 : pose.legSpread,
-                      lean: climbing ? 0 : pose.lean,
-                      squash: climbLanding(raw),
+                  child: RepaintBoundary(
+                    key: const Key('climber-shot'),
+                    child: CustomPaint(
+                      key: const Key('home-climber'),
+                      painter: _StickFigurePainter(
+                        phase: climbing
+                            ? travel *
+                                  math.max(_toStep - _fromStep, 1) *
+                                  math.pi *
+                                  4
+                            : _idle.value * math.pi * 2 * 12,
+                        stride: climbing ? 1 : 0,
+                        hop: climbing ? 0 : pose.hop,
+                        squat: climbing ? 0 : pose.squat,
+                        armLift: climbing ? 0 : pose.armLift,
+                        armOut: climbing ? 0 : pose.armOut,
+                        wave: climbing ? 0 : pose.wave,
+                        legSpread: climbing ? 0 : pose.legSpread,
+                        lean: climbing ? 0 : pose.lean,
+                        squash: climbLanding(raw),
+                      ),
                     ),
                   ),
                 ),
@@ -836,17 +839,18 @@ class _StickFigurePainter extends CustomPainter {
       shadow,
     );
 
-    final hip = Offset(centerX, footY - (24 - squat * 14));
-    final shoulder = Offset(hip.dx + lean * 5, hip.dy - (22 - squat * 6));
+    final hip = Offset(centerX, footY - (28 - squat * 14));
+    final shoulder = Offset(hip.dx + lean * 5, hip.dy - (23 - squat * 6));
     final head = shoulder.translate(lean * 2.5, -11);
 
     final spread = legSpread * 7;
     final legSwing = math.sin(phase) * stride * 8;
-    final leftFoot = Offset(centerX - 6 - spread - legSwing, footY);
-    final rightFoot = Offset(centerX + 6 + spread + legSwing, footY);
+    final leftFoot = Offset(centerX - 7 - spread - legSwing, footY);
+    final rightFoot = Offset(centerX + 7 + spread + legSwing, footY);
 
-    // Knees push outwards as he squats, so the legs read as bent.
-    final kneeOut = squat * 9;
+    // Knees bow outwards even when he stands, so the two legs never merge into
+    // one line, and push further out as he squats.
+    final kneeOut = 4.2 + squat * 9;
     final leftKnee = Offset(
       (hip.dx + leftFoot.dx) / 2 - kneeOut,
       (hip.dy + leftFoot.dy) / 2 + squat * 2.5,
@@ -860,9 +864,11 @@ class _StickFigurePainter extends CustomPainter {
     Offset hand(double side) {
       final rest = shoulder.translate(side * (9 + armSwing), 14);
       final out = shoulder.translate(side * 19, 1);
-      final up = shoulder.translate(side * 16, -25);
+      final up = shoulder.translate(side * 20, -16);
       final swung = Offset.lerp(rest, out, armOut.clamp(0.0, 1.0))!;
-      final raised = Offset.lerp(swung, up, armLift.clamp(0.0, 1.0))!;
+      // Only the waving arm goes up, so the other keeps the silhouette open.
+      final lift = (side > 0 ? armLift : armLift * 0.2).clamp(0.0, 1.0);
+      final raised = Offset.lerp(swung, up, lift)!;
       if (side > 0 && wave > 0) {
         return raised.translate(math.sin(phase * 3) * 6 * wave, 0);
       }
@@ -878,20 +884,30 @@ class _StickFigurePainter extends CustomPainter {
       ..strokeWidth = 4.5
       ..strokeCap = StrokeCap.round;
 
-    final accent = Paint()
-      ..color = const Color(0xFF2AA768)
+    // Both legs stay fully opaque: a faded leg disappears against the green
+    // tread. Depth comes from the stray thickness and the knee joints.
+    final backLeg = Paint()
+      ..color = const Color(0xFF1A6C45)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 4.5
+      ..strokeWidth = 4.2
       ..strokeCap = StrokeCap.round;
 
+    final joint = Paint()..color = const Color(0xFF9FF0C4);
+
     canvas.drawLine(hip, shoulder, body);
-    canvas.drawLine(hip, leftKnee, body);
-    canvas.drawLine(leftKnee, leftFoot, body);
+    canvas.drawLine(hip, leftKnee, backLeg);
+    canvas.drawLine(leftKnee, leftFoot, backLeg);
     canvas.drawLine(hip, rightKnee, body);
-    canvas.drawLine(rightKnee, rightFoot, accent);
+    canvas.drawLine(rightKnee, rightFoot, body);
     canvas.drawLine(shoulder, leftHand, body);
     canvas.drawLine(shoulder, rightHand, body);
-    canvas.drawCircle(head, 9, Paint()..color = _darkGreen);
+    canvas.drawCircle(head, 8.5, Paint()..color = _darkGreen);
+    // Knee joints, so the bend is visible even in the standing pose.
+    canvas.drawCircle(leftKnee, 2.7, joint);
+    canvas.drawCircle(rightKnee, 2.7, joint);
+    // Feet, so each leg ends in something readable on the tread.
+    canvas.drawLine(leftFoot, leftFoot.translate(-4, 0), backLeg);
+    canvas.drawLine(rightFoot, rightFoot.translate(4, 0), body);
   }
 
   @override
