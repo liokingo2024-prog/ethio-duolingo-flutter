@@ -26,7 +26,8 @@ run: deps
 	@$(FLUTTER) run
 
 build-web: deps
-	@$(FLUTTER) build web --release
+	@$(FLUTTER) build web --release --pwa-strategy=none
+	@./tool/harden_web.sh
 
 docker-build:
 	@docker build --tag flutter-app:local .
